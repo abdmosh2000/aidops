@@ -2,6 +2,7 @@ import { NavLink } from 'react-router-dom'
 import { LogOut, PlayCircle } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { navItems } from './nav'
+import Logo from '../Logo'
 
 function roleSummary(memberships, sitesById) {
   return memberships
@@ -15,9 +16,8 @@ export default function Sidebar({ sitesById }) {
 
   return (
     <aside className="hidden w-[224px] shrink-0 flex-col bg-pine text-[#CFE6DD] md:flex">
-      <div className="flex items-center gap-2.5 px-5 py-5">
-        <div className="grid h-8 w-8 place-items-center rounded-lg bg-action text-white">▤</div>
-        <span className="text-xl font-bold text-white">AidOps</span>
+      <div className="px-5 py-5">
+        <Logo tone="light" className="h-7 w-auto" />
       </div>
 
       <div className="px-4">

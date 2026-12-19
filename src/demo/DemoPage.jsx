@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import './demo.css'
+import Logo from '../components/Logo'
 import { SCENARIO, translator, codeMessage, formatTime } from './scenario.js'
 import { metrics, tryPost } from '../domain/transfer.js'
 import { createDemoAdapter } from '../data/demoAdapter.js'
@@ -130,7 +131,7 @@ export default function DemoPage() {
     <div className="aidops-demo" dir={dir} lang={lang}>
       <div className="shell">
         <aside className="rail">
-          <div className="brand"><span className="dot">▤</span> {t('appName')}</div>
+          <a href="/" className="brand" aria-label="AidOps home"><Logo tone="light" className="brand-logo" /></a>
           <span className="badge">{t('simulationBadge')}</span>
           <p className="rail-note">{t('tagline')}</p>
         </aside>

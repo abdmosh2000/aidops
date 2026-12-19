@@ -105,6 +105,7 @@ async function main() {
     await visitor.getByRole('link', { name: /Try the 2-minute demo/ }).click()
     await visitor.waitForURL(`${APP}/demo`)
     await text(visitor, 'Receive shipment')
+    await visitor.screenshot({ path: join(SHOTS, '0-demo.png') })
     say('"Try the demo" opens the public demo')
     const phoneVisitor = await newPage({ width: 390, height: 844 })
     await phoneVisitor.goto(`${APP}/`)
@@ -115,6 +116,9 @@ async function main() {
 
     // ---- Admin: onboarding and setup ----
     const a = await newPage()
+    await a.goto(`${APP}/login`)
+    await a.getByLabel('Email').waitFor()
+    await a.screenshot({ path: join(SHOTS, '0-login.png') })
     await signIn(a, 'admin@test.local')
     await text(a, 'Welcome to AidOps')
     say('New user with no membership lands on onboarding')
