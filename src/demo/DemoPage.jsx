@@ -5,15 +5,12 @@ import { metrics, tryPost } from '../domain/transfer.js'
 import { createDemoAdapter } from '../data/demoAdapter.js'
 import {
   kpis, timing, onTimeInFull, handover, operationalReport, externalReport,
+  usableByDeadline, usableFromTransfer,
 } from '../domain/metrics.js'
 import { pickFEFO } from '../domain/picking.js'
 import { reorderPlan } from '../domain/replenishment.js'
+import { parseCount } from '../domain/quantity.js'
 
-function parseCount(raw) {
-  const s = String(raw).trim()
-  if (s === '') return NaN
-  return Number(s)
-}
 function Bidi({ children }) { return <bdi dir="ltr">{children}</bdi> }
 
 export default function DemoPage() {
@@ -29,6 +26,8 @@ export default function DemoPage() {
   const [live, setLive] = useState('')
   const [reportView, setReportView] = useState('operational')
   const [holdTen, setHoldTen] = useState(false)
+  // A decision being previewed before confirmation: { kind, accepted, held, quantity }
+  const [pending, setPending] = useState(null)
 
   const t = useMemo(() => translator(lang), [lang])
   const dir = lang === 'ar' ? 'rtl' : 'ltr'
@@ -75,17 +74,31 @@ export default function DemoPage() {
     const r = submit(firstReceiptCmd()) // idempotent by id — no second credit
     if (r.ok) announce(t('confirmed'))
   }
+  // Open a decision for preview. Later receipts take explicit accepted/held
+  // counts; quantity decisions default to the full open amount but are editable.
   function onDecision(kind) {
-    const v = state.version
-    let cmd
-    if (kind === 'receiveLater') cmd = { id: 'receive-later', version: v, type: 'receive', at: '17:00', accepted: state.outstanding, held: 0 }
-    else if (kind === 'shortage') cmd = { id: 'shortage-1', version: v, type: 'shortage', at: SCENARIO.times.decision, quantity: state.outstanding, reason: reasons.shortage }
-    else if (kind === 'release') cmd = { id: 'release-1', version: v, type: 'release', at: '17:30', quantity: state.held, reason: reasons.release }
-    else if (kind === 'dispose') cmd = { id: 'dispose-1', version: v, type: 'dispose', at: '17:30', quantity: state.held, reason: reasons.dispose }
-    submit(cmd)
+    setErrors([])
+    if (kind === 'receiveLater') setPending({ kind, accepted: String(state.outstanding), held: '0' })
+    else if (kind === 'shortage') setPending({ kind, quantity: String(state.outstanding) })
+    else setPending({ kind, quantity: String(state.held) })
   }
+  function decisionCommand(p) {
+    const v = state.version
+    const n = state.events.length
+    if (p.kind === 'receiveLater') {
+      return { id: `receive-${n}`, version: v, type: 'receive', at: '17:00', accepted: parseCount(p.accepted), held: parseCount(p.held) }
+    }
+    const type = p.kind === 'shortage' ? 'shortage' : p.kind
+    return { id: `${type}-${n}`, version: v, type, at: p.kind === 'shortage' ? SCENARIO.times.decision : '17:30', quantity: parseCount(p.quantity), reason: reasons[type] }
+  }
+  function onConfirmDecision() {
+    const r = submit(decisionCommand(pending))
+    if (r.ok) { setPending(null); announce(t('reasonRecorded')) }
+  }
+  const preview = pending ? tryPost(state, decisionCommand(pending)) : null
+
   function onReset() {
-    adapter.reset(); setState(adapter.snapshot()); setFirstCount(null)
+    adapter.reset(); setState(adapter.snapshot()); setFirstCount(null); setPending(null)
     setForm({ accepted: String(SCENARIO.prefill.accepted), held: String(SCENARIO.prefill.held) })
     setUploadState('none'); setErrors([]); setLive(''); setFailNext(false); setOnline(true)
   }
@@ -240,9 +253,54 @@ export default function DemoPage() {
                         </div>
                       </div>
                     )}
+                    {pending && (
+                      <div className="preview" role="region" aria-label={t('previewTitle')}>
+                        <div className="panel-h">{t('previewTitle')} · {t(pending.kind === 'receiveLater' ? 'receiveLater' : pending.kind === 'shortage' ? 'approveShortage' : pending.kind)}</div>
+                        {pending.kind === 'receiveLater' ? (
+                          <div className="row2">
+                            <div className="field">
+                              <label htmlFor="later-accepted">{t('acceptedForUse')}</label>
+                              <input id="later-accepted" className="num" inputMode="numeric" value={pending.accepted}
+                                onChange={(e) => setPending({ ...pending, accepted: e.target.value })} />
+                            </div>
+                            <div className="field">
+                              <label htmlFor="later-held">{t('damagedOnHold')}</label>
+                              <input id="later-held" className="num" inputMode="numeric" value={pending.held}
+                                onChange={(e) => setPending({ ...pending, held: e.target.value })} />
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="field">
+                            <label htmlFor="decision-qty">{t('quantity')}</label>
+                            <input id="decision-qty" className="num" inputMode="numeric" value={pending.quantity}
+                              onChange={(e) => setPending({ ...pending, quantity: e.target.value })} />
+                            <span className="hint">{t('reason')}: {reasons[pending.kind === 'shortage' ? 'shortage' : pending.kind]}</span>
+                          </div>
+                        )}
+                        {preview && preview.ok ? (
+                          <table className="ledger">
+                            <thead><tr><th></th><th className="n">{t('before')}</th><th className="n">{t('after')}</th></tr></thead>
+                            <tbody>
+                              {[['clinic', 'clinic'], ['heldLabel', 'held'], ['stillUnconfirmed', 'outstanding'], ['approvedShortage', 'shortage'], ['disposed', 'disposed']].map(([label, key]) => (
+                                <tr key={key} className={state[key] !== preview.state[key] ? 'changed' : ''}>
+                                  <td>{t(label)}</td><td className="n num">{state[key]}</td><td className="n num">{preview.state[key]}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        ) : (
+                          <div className="errors" role="alert">{codeMessage(preview?.code, lang)}</div>
+                        )}
+                        <div className="actions">
+                          <button className="primary" onClick={onConfirmDecision} disabled={!preview?.ok}>{t('confirmDecision')}</button>
+                          <button className="ghost" onClick={() => setPending(null)}>{t('cancel')}</button>
+                        </div>
+                      </div>
+                    )}
                     {(state.shortage > 0 || state.disposed > 0 || state.released > 0) && (
                       <p className="hint muted">{t('reasonRecorded')}: {state.released > 0 && `${t('released')} ${state.released} `}{state.disposed > 0 && `· ${t('disposed')} ${state.disposed} `}{state.shortage > 0 && `· ${t('approvedShortage')} ${state.shortage}`}</p>
                     )}
+                    <p className="hint muted">{t('simApproval')}</p>
                   </div>
                 )}
 
@@ -283,7 +341,8 @@ export default function DemoPage() {
                       <div className="kv"><span className="muted">{t('openCases')}</span><span className="num">{k.openCases}</span></div>
                       <div className="kv"><span className="muted">{t('countTime')} / {t('dueTime')}</span><span className="mono"><Bidi>{formatTime(SCENARIO.occurredAt)} / {formatTime(SCENARIO.dueAt)}</Bidi></span></div>
                       <div className="kv"><span className="muted">{time.earlyMinutes} {t('minutes')} {t('early')} · {t('syncDelay')}</span><span className="num">{time.syncDelayMinutes} {t('minutes')}</span></div>
-                      <div className="kv"><span className="muted">{t('otif')}</span><span className={`chip ${otif ? 'ack' : 'disc'}`}>{otif ? t('yes') : t('no')}</span></div>
+                      <div className="kv"><span className="muted">{t('usableByDeadline')}</span><span className="num"><Bidi>{usableByDeadline(state, SCENARIO.dueAt)}/120</Bidi> · {t('fromTransfer')} {usableFromTransfer(state)}</span></div>
+                      <div className="kv"><span className="muted">{t('otif')}</span><span className={`chip ${otif === true ? 'ack' : otif === false ? 'disc' : 'device'}`}>{otif === true ? t('yes') : otif === false ? t('no') : t('unknown')}</span></div>
                     </>
                   )}
                 </div>
@@ -357,7 +416,8 @@ export default function DemoPage() {
                     <button aria-pressed={reportView === 'operational'} onClick={() => setReportView('operational')}>{t('operationalView')}</button>
                     <button aria-pressed={reportView === 'external'} onClick={() => setReportView('external')}>{t('externalView')}</button>
                   </div>
-                  <button className="pill ghost" onClick={() => window.print()}>{t('printReport')}</button>
+                  <button className="pill ghost" onClick={() => window.print()} disabled={!received}
+                    title={received ? undefined : t('notAcknowledged')}>{t('printReport')}</button>
                 </div>
               </div>
               <div style={{ marginTop: 14 }}>
@@ -388,6 +448,27 @@ export default function DemoPage() {
               </ul>
             </div>
           </div>
+
+          {/* Approved donor summary. This is the ONLY element that prints, and it
+              exists only after a confirmed receipt. It is built from the external
+              projection, so restricted fields are never rendered into it. */}
+          {received && (
+            <section className="print-report" aria-hidden="true">
+              <h1>{t('externalSummaryTitle')}</h1>
+              <p className="print-scope">{t('externalScope')}</p>
+              <table>
+                <tbody>
+                  <tr><th>{t('reference')}</th><td><Bidi>{extReport.reference}</Bidi></td></tr>
+                  <tr><th>{t('product')}</th><td>{t('productGroup')}</td></tr>
+                  <tr><th>{t('deliveredUsable')}</th><td><Bidi>{extReport.deliveredUsable} {t('kits')}</Bidi></td></tr>
+                  <tr><th>{t('denominator')}</th><td><Bidi>120 {t('kits')}</Bidi> {t('dispatchedLabel')}</td></tr>
+                  <tr><th>{t('status')}</th><td>{t('confirmedLabel')}</td></tr>
+                </tbody>
+              </table>
+              <p className="print-caveat">{t('externalCaveat')}</p>
+              <p className="print-caveat">{t('simulationBadge')}</p>
+            </section>
+          )}
 
           <p aria-live="polite" style={{ position: 'absolute', left: '-9999px' }}>{live}</p>
         </main>

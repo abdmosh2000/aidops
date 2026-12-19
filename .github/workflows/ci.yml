@@ -15,9 +15,32 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Lint is non-blocking for now: the pre-existing app screens carry lint
-      # errors that are tracked separately. Tests and build are hard gates.
       - run: npm run lint
-        continue-on-error: true
       - run: npm test
       - run: npm run build
+
+  database:
+    # Applies the migration to a throwaway Postgres and tests access control,
+    # atomic commands, idempotent replay and concurrent dispatch.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:db

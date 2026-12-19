@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { dispatchExample, firstReceipt, post } from '../src/domain/transfer.js'
-import { kpis, timing, onTimeInFull, handover, externalReport } from '../src/domain/metrics.js'
+import { kpis, timing, onTimeInFull, handover, externalReport, usableByDeadline, usableFromTransfer } from '../src/domain/metrics.js'
 
 const SC = {
   occurredAt: '2026-12-19T14:10:00Z',
@@ -48,4 +48,14 @@ test('external report shows only approved usable, excludes held/outstanding', ()
   assert.equal('outstanding' in ext, false)
   const none = externalReport(dispatchExample())
   assert.equal(none.deliveredUsable, null)
+})
+
+test('usable-by-deadline uses effective event times; 115 later is still not on time', () => {
+  const later = post(received, { type: 'receive', id: 'r2', version: received.version, at: '17:00', accepted: 3, held: 0 })
+  const disposed = post(later, { id: 'q', version: later.version, type: 'dispose', quantity: 5, at: '17:30', reason: 'inspected' })
+  assert.equal(usableByDeadline(disposed, SC.dueAt), 112)
+  assert.equal(usableFromTransfer(disposed), 115)
+  assert.equal(onTimeInFull(disposed, timing(SC)), false)
+  // unknown before any receipt
+  assert.equal(onTimeInFull(dispatchExample(), timing(SC)), null)
 })

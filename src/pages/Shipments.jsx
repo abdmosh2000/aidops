@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { Plus, QrCode, X, Check, Truck, Package, ArrowRight, CheckCircle, Clock, XCircle } from 'lucide-react'
+import { Plus, QrCode, X, Check, Truck, ArrowRight, CheckCircle, Clock, XCircle } from 'lucide-react'
 import QRCode from 'qrcode'
 
 const STATUS_COLORS = {

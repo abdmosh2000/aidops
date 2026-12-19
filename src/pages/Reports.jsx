@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react'
 import { supabase } from '../lib/supabase'
-import { FileText, Download, Package, MapPin, Truck, AlertTriangle } from 'lucide-react'
+import { Download, AlertTriangle } from 'lucide-react'
 
 function StatBox({ label, value, color = 'aid' }) {
   return (
@@ -17,18 +17,15 @@ export default function Reports() {
   const [generating, setGenerating] = useState(false)
   const reportRef = useRef()
 
-  useEffect(() => { loadData() }, [])
-
-  async function loadData() {
-    setLoading(true)
+  // Fetch only; the effect below applies the result once it arrives.
+  async function fetchReportData() {
     const [{ data: inv }, { data: locs }, { data: sh }, { data: routes }] = await Promise.all([
       supabase.from('inventory').select('*, locations(name)'),
       supabase.from('locations').select('*'),
       supabase.from('shipments').select('*, from_location:locations!shipments_from_location_id_fkey(name), to_location:locations!shipments_to_location_id_fkey(name)'),
       supabase.from('routes').select('*'),
     ])
-    setData({ inventory: inv || [], locations: locs || [], shipments: sh || [], routes: routes || [] })
-    setLoading(false)
+    return { inventory: inv || [], locations: locs || [], shipments: sh || [], routes: routes || [] }
   }
 
   async function generatePDF() {
@@ -48,6 +45,16 @@ export default function Reports() {
     }
   }
 
+  useEffect(() => {
+    let active = true
+    fetchReportData().then((result) => {
+      if (!active) return
+      setData(result)
+      setLoading(false)
+    })
+    return () => { active = false }
+  }, [])
+
   if (loading) return (
     <div className="flex items-center justify-center min-h-screen">
       <div className="w-6 h-6 border-2 border-aid-500 border-t-transparent rounded-full animate-spin" />
@@ -55,7 +62,6 @@ export default function Reports() {
   )
 
   const critical = data.inventory.filter(i => i.status === 'critical')
-  const low      = data.inventory.filter(i => i.status === 'low')
   const delivered = data.shipments.filter(s => s.status === 'delivered')
   const openRoutes = data.routes.filter(r => r.status === 'open')
   const generatedAt = new Date().toLocaleString()
