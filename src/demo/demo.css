@@ -170,10 +170,24 @@
 }
 .aidops-demo .mobile-badge { display: none; }
 
-/* ---- Print: only acknowledged, approved figures ---- */
+/* ---- Preview of a decision ---- */
+.aidops-demo .preview { margin-block-start: 12px; padding: 12px; border: 1px dashed var(--action); border-radius: var(--radius-sm); background: #f8fbf9; }
+.aidops-demo .ledger tr.changed td { font-weight: 700; color: var(--action); }
+
+/* ---- Approved donor summary: hidden on screen, the only thing that prints ---- */
+.aidops-demo .print-report { display: none; }
+
 @media print {
-  .aidops-demo { background: #fff; }
-  .aidops-demo .rail, .aidops-demo .controls, .aidops-demo .no-print,
-  .aidops-demo .receipt-card, .aidops-demo .queue-card, .aidops-demo .connection-card { display: none !important; }
-  .aidops-demo .card { border: 1px solid #999; break-inside: avoid; }
+  @page { margin: 16mm; }
+  body * { visibility: hidden !important; }
+  .aidops-demo .print-report, .aidops-demo .print-report * { visibility: visible !important; }
+  .aidops-demo .print-report {
+    display: block !important; position: absolute; inset-block-start: 0; inset-inline-start: 0;
+    inline-size: 100%; color: #000; background: #fff;
+  }
+  .aidops-demo .print-report h1 { font-size: 20px; margin: 0 0 6px; }
+  .aidops-demo .print-report table { inline-size: 100%; border-collapse: collapse; margin-block: 12px; }
+  .aidops-demo .print-report th, .aidops-demo .print-report td { text-align: start; padding: 6px 8px; border-block-end: 1px solid #999; }
+  .aidops-demo .print-report tr { break-inside: avoid; }
+  .aidops-demo .print-report .print-scope, .aidops-demo .print-report .print-caveat { font-size: 12px; }
 }

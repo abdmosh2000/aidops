@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { Plus, Truck, X, Check, AlertTriangle, CheckCircle, XCircle } from 'lucide-react'
+import { Plus, X, Check, AlertTriangle, CheckCircle, XCircle } from 'lucide-react'
 
 const STATUS_CONFIG = {
   open:   { color: 'text-green-400 bg-green-500/10 border-green-500/30', icon: CheckCircle, label: 'Open' },

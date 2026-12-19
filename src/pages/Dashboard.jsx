@@ -42,46 +42,47 @@ export default function Dashboard() {
   const [criticalItems, setCriticalItems] = useState([])
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    loadData()
-  }, [])
+  // Fetch and compute only; the effect below applies the result once it arrives.
+  async function fetchDashboard() {
+    let inventory
+    if (isOnline()) {
+      const { data } = await supabase.from('inventory').select('*, locations(name)')
+      inventory = data || []
+    } else {
+      inventory = (await getLocally('inventory')) || []
+    }
 
-  async function loadData() {
-    try {
-      let inventory = []
-      if (isOnline()) {
-        const { data } = await supabase.from('inventory').select('*, locations(name)')
-        inventory = data || []
-      } else {
-        inventory = await getLocally('inventory')
-      }
+    const critical = inventory.filter(i => i.status === 'critical')
+    const low = inventory.filter(i => i.status === 'low')
+    const locationSet = new Set(inventory.map(i => i.location_id))
 
-      const critical = inventory.filter(i => i.status === 'critical')
-      const low = inventory.filter(i => i.status === 'low')
-      const locationSet = new Set(inventory.map(i => i.location_id))
+    // Group by location for chart
+    const byLocation = {}
+    inventory.forEach(item => {
+      const loc = item.locations?.name || item.location_id || 'Unknown'
+      byLocation[loc] = (byLocation[loc] || 0) + (item.quantity || 0)
+    })
 
-      setStats({
-        total: inventory.length,
-        critical: critical.length,
-        low: low.length,
-        locations: locationSet.size,
-      })
-
-      setCriticalItems(critical.slice(0, 5))
-
-      // Group by location for chart
-      const byLocation = {}
-      inventory.forEach(item => {
-        const loc = item.locations?.name || item.location_id || 'Unknown'
-        byLocation[loc] = (byLocation[loc] || 0) + (item.quantity || 0)
-      })
-      setChartData(Object.entries(byLocation).map(([name, qty]) => ({ name, qty })))
-    } catch (err) {
-      console.error(err)
-    } finally {
-      setLoading(false)
+    return {
+      stats: { total: inventory.length, critical: critical.length, low: low.length, locations: locationSet.size },
+      criticalItems: critical.slice(0, 5),
+      chartData: Object.entries(byLocation).map(([name, qty]) => ({ name, qty })),
     }
   }
+
+  useEffect(() => {
+    let active = true
+    fetchDashboard()
+      .then((r) => {
+        if (!active) return
+        setStats(r.stats)
+        setCriticalItems(r.criticalItems)
+        setChartData(r.chartData)
+      })
+      .catch((err) => console.error(err))
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [])
 
   if (loading) return (
     <div className="flex items-center justify-center h-full min-h-screen">

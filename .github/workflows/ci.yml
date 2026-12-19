@@ -15,9 +15,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Lint is non-blocking for now: the pre-existing app screens carry lint
-      # errors that are tracked separately. Tests and build are hard gates.
       - run: npm run lint
-        continue-on-error: true
       - run: npm test
       - run: npm run build

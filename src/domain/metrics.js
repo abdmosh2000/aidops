@@ -5,7 +5,6 @@
 import { metrics } from './transfer.js'
 
 const DISPATCHED = 120
-const CLINIC_OPENING = 40
 
 function pct(n, d) {
   if (!d) return null
@@ -42,15 +41,53 @@ export function timing({ occurredAt, acknowledgedAt, dueAt }) {
     firstReceiptOnTime: occurred <= due,
     earlyMinutes, // positive = this many minutes early
     syncDelayMinutes,
+    dueAt,
   }
 }
 
-// Confirmed-on-time-and-in-full: every dispatched kit usable by the deadline.
-// At first count this never qualifies (outstanding + held remain).
+// Minutes since midnight UTC for an "HH:MM" event time or an ISO timestamp.
+function minutesOfDay(value) {
+  if (typeof value !== 'string') return null
+  const hhmm = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value)
+  if (hhmm) return Number(hhmm[1]) * 60 + Number(hhmm[2])
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return null
+  return d.getUTCHours() * 60 + d.getUTCMinutes()
+}
+
+// Usable kits this transfer had made available at the destination by the
+// deadline, judged by each event's EFFECTIVE time (when it physically happened),
+// not when the server heard about it. Receipts contribute their accepted kits;
+// releases from hold contribute their kits at release time. Disposed, held,
+// outstanding and shortage kits never count. Returns null when any relevant
+// event has no trustworthy time.
+export function usableByDeadline(state, dueAt) {
+  const deadline = minutesOfDay(dueAt)
+  if (deadline == null) return null
+  let usable = 0
+  for (const e of state.events) {
+    if (e.type !== 'receive' && e.type !== 'release') continue
+    const at = minutesOfDay(e.at)
+    if (at == null) return null
+    if (at > deadline) continue
+    usable += e.type === 'receive' ? e.accepted : e.quantity
+  }
+  return usable
+}
+
+// Confirmed on time and in full (build plan 8.5): every committed kit usable by
+// the deadline. One line, committed quantity 120. Unknown (null) before any
+// receipt or when event times are missing.
 export function onTimeInFull(state, timingResult) {
-  if (!state.receipts || !timingResult) return null
-  const inFull = state.outstanding === 0 && state.held === 0 && state.shortage === 0
-  return timingResult.firstReceiptOnTime && inFull
+  if (!state.receipts || !timingResult || !timingResult.dueAt) return null
+  const usable = usableByDeadline(state, timingResult.dueAt)
+  if (usable == null) return null
+  return usable >= DISPATCHED
+}
+
+// Usable kits the transfer contributed in total, at any time (for display).
+export function usableFromTransfer(state) {
+  return state.accepted + state.released
 }
 
 // The three handover comparisons (section 8.2): the first count, current custody,
