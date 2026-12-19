@@ -143,6 +143,17 @@
 .aidops-demo .qitem { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-block-end: 1px solid var(--separator); }
 .aidops-demo .qitem:last-child { border-block-end: none; }
 
+/* ---- Decisions ---- */
+.aidops-demo .decision { padding: 10px 0; border-block-end: 1px solid var(--separator); }
+.aidops-demo .decision:last-child { border-block-end: none; }
+.aidops-demo .decision-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-block-end: 8px; }
+
+/* ---- Handover three-up ---- */
+.aidops-demo .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.aidops-demo .panel { background: var(--canvas); border: 1px solid var(--separator); border-radius: var(--radius-sm); padding: 12px; }
+.aidops-demo .panel-h { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin-block-end: 8px; font-weight: 700; }
+@media (max-width: 760px) { .aidops-demo .grid3 { grid-template-columns: 1fr; } }
+
 /* ---- Report ---- */
 .aidops-demo .seg { display: inline-flex; border: 1px solid var(--separator); border-radius: 999px; overflow: hidden; }
 .aidops-demo .seg button { min-block-size: 36px; border: none; border-radius: 0; background: var(--surface); }
