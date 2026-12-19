@@ -1,136 +1,111 @@
-// AidOps — pure projections over a transfer state.
-//
-// Every figure here is derived, shows its numerator and denominator where it is
-// a ratio, and never mixes units. No JSX, storage or network. See
-// AidOps_Build_Plan.md section 4 "Calculations and words on the screen".
+// AidOps — view projections over a transfer state. Pure. Builds on the domain
+// metrics() and the scenario's ISO timestamps. Every ratio exposes its
+// numerator and denominator; units are never mixed. See build plan 8.5.
 
-function pct(numerator, denominator) {
-  if (!denominator) return null
-  return Math.round((numerator / denominator) * 1000) / 10 // one decimal place
+import { metrics } from './transfer.js'
+
+const DISPATCHED = 120
+const CLINIC_OPENING = 40
+
+function pct(n, d) {
+  if (!d) return null
+  return Math.round((n / d) * 1000) / 10
 }
 
-// The most recently acknowledged receipt, or null before any acknowledgement.
-export function latestReceipt(state) {
-  if (!state.receipts.length) return null
-  return state.receipts[state.receipts.length - 1]
-}
-
-// Quantities for the current line. Before a count, counted fields are null and
-// `remaining` reads as "awaiting receipt" rather than implying everything is
-// missing.
-export function lineQuantities(state) {
-  const r = latestReceipt(state)
-  const dispatched = state.status === 'pending' ? 0 : state.planned
-  if (!r) {
-    return {
-      dispatched,
-      counted: false,
-      accepted: null,
-      held: null,
-      physicalCount: null,
-      unconfirmed: null,
-      remaining: state.status === 'pending' ? null : state.balances.inTransit,
-      remainingLabel: 'Awaiting receipt',
-    }
-  }
-  const physicalCount = r.accepted + r.held
+// KPI set from section 8.5, each with numerator/denominator so the screen can
+// show the fraction, not just a percentage.
+export function kpis(state) {
+  const m = metrics(state)
+  const counted = state.receipts > 0
   return {
-    dispatched,
-    counted: true,
-    accepted: r.accepted,
-    held: r.held,
-    physicalCount,
-    unconfirmed: r.unconfirmed,
-    // Remaining still open on the line = unconfirmed not yet resolved.
-    remaining: state.balances.unconfirmed,
-    remainingLabel: `${state.balances.unconfirmed} ${state.unit}${state.balances.unconfirmed === 1 ? '' : 's'} unconfirmed`,
+    physicalShare: counted ? { num: m.physical, den: DISPATCHED, percent: pct(m.physical, DISPATCHED) } : null,
+    acceptedShare: counted ? { num: state.accepted, den: DISPATCHED, percent: pct(state.accepted, DISPATCHED) } : null,
+    damageShare: m.physical ? { num: state.damaged, den: m.physical, percent: pct(state.damaged, m.physical) } : null,
+    unconfirmedShare: counted ? { num: state.outstanding, den: DISPATCHED, percent: pct(state.outstanding, DISPATCHED) } : null,
+    usableAtClinic: state.clinic,
+    usableAcrossSites: m.usable,
+    openCases: m.openCases,
   }
 }
 
-// Shares of the dispatched quantity, as explicit fractions.
-export function shares(state) {
-  const r = latestReceipt(state)
-  if (!r) return null
-  const dispatched = state.planned
+// Count time vs due time vs server-confirmation time, kept separate so a slow
+// upload is never read as a late delivery.
+export function timing({ occurredAt, acknowledgedAt, dueAt }) {
+  if (!occurredAt || !dueAt) return null
+  const occurred = new Date(occurredAt).getTime()
+  const due = new Date(dueAt).getTime()
+  const earlyMinutes = Math.round((due - occurred) / 60000)
+  const syncDelayMinutes = acknowledgedAt
+    ? Math.round((new Date(acknowledgedAt).getTime() - occurred) / 60000)
+    : null
   return {
-    usable: { numerator: r.accepted, denominator: dispatched, percent: pct(r.accepted, dispatched) },
-    physical: {
-      numerator: r.accepted + r.held,
-      denominator: dispatched,
-      percent: pct(r.accepted + r.held, dispatched),
-    },
+    firstReceiptOnTime: occurred <= due,
+    earlyMinutes, // positive = this many minutes early
+    syncDelayMinutes,
   }
 }
 
-// Timeliness. The receipt time (when stock was counted) and the acknowledgement
-// time (when the server heard about it) are kept separate, so a slow upload is
-// never mistaken for a late delivery.
-export function timeliness(state) {
-  const r = latestReceipt(state)
-  if (!r || !r.occurredAt || !state.dueAt) return null
-  const occurred = new Date(r.occurredAt).getTime()
-  const due = new Date(state.dueAt).getTime()
-  const onTime = occurred <= due
-  let ackDelayMinutes = null
-  if (r.acknowledgedAt) {
-    ackDelayMinutes = Math.round((new Date(r.acknowledgedAt).getTime() - occurred) / 60000)
-  }
-  const complete = r.unconfirmed === 0 && r.held === 0
-  return {
-    firstReceiptOnTime: onTime,
-    complete,
-    ackDelayMinutes,
-    label: `First receipt ${onTime ? 'on time' : 'late'} · ${complete ? 'complete' : 'incomplete'}`,
-  }
+// Confirmed-on-time-and-in-full: every dispatched kit usable by the deadline.
+// At first count this never qualifies (outstanding + held remain).
+export function onTimeInFull(state, timingResult) {
+  if (!state.receipts || !timingResult) return null
+  const inFull = state.outstanding === 0 && state.held === 0 && state.shortage === 0
+  return timingResult.firstReceiptOnTime && inFull
 }
 
-// Usable stock across both facilities (store + clinic). Excludes in-transit,
-// held, unconfirmed and loss.
-export function usableAcrossFacilities(state) {
-  return state.balances.store + state.balances.clinic
+// The three handover comparisons (section 8.2): the first count, current custody,
+// and what changed between a snapshot and the current state.
+export function handover(firstCount, current) {
+  const atFirstCount = firstCount
+    ? { accepted: firstCount.accepted, held: firstCount.held, outstanding: firstCount.outstanding }
+    : null
+  const currentCustody = {
+    clinicUsable: current.clinic,
+    held: current.held,
+    outstanding: current.outstanding,
+    shortage: current.shortage,
+    disposed: current.disposed,
+    released: current.released,
+  }
+  const whatChanged = firstCount
+    ? {
+        clinicUsable: [firstCount.clinic, current.clinic],
+        held: [firstCount.held, current.held],
+        outstanding: [firstCount.outstanding, current.outstanding],
+        subsequentEvents: current.events.slice(firstCount.events.length).map((e) => ({ ...e })),
+      }
+    : null
+  return { atFirstCount, currentCustody, whatChanged }
 }
 
-// Operational projection: everything a coordinator needs, including the open gap.
+// Operational projection — everything a coordinator needs, open gaps included.
 export function operationalReport(state) {
-  const q = lineQuantities(state)
+  const m = metrics(state)
   return {
-    reference: state.reference,
-    sku: state.sku,
-    lot: state.lot,
-    unit: state.unit,
-    origin: state.origin,
-    destination: state.destination,
-    status: state.status,
-    dispatched: q.dispatched,
-    accepted: q.accepted,
-    held: q.held,
-    unconfirmed: state.balances.unconfirmed,
-    loss: state.balances.loss,
-    usableAtDestination: state.balances.clinic,
-    usableAcrossFacilities: usableAcrossFacilities(state),
-    accountedTotal:
-      state.balances.store +
-      state.balances.clinic +
-      state.balances.inTransit +
-      state.balances.held +
-      state.balances.unconfirmed +
-      state.balances.loss,
-    shares: shares(state),
-    timeliness: timeliness(state),
+    status: state.version === 0 ? 'pending' : state.transit > 0 ? 'dispatched' : 'received',
+    dispatched: state.version === 0 ? 0 : DISPATCHED,
+    accepted: state.receipts ? state.accepted : null,
+    held: state.held,
+    released: state.released,
+    disposed: state.disposed,
+    outstanding: state.outstanding,
+    shortage: state.shortage,
+    clinicUsable: state.clinic,
+    usableAcrossSites: m.usable,
+    accounted: m.accounted,
+    openCases: m.openCases,
   }
 }
 
-// External projection: only acknowledged, usable, approved figures. Never
-// includes unconfirmed or held quantities, internal notes, routes, or raw IDs.
-// Returns null fields until there is an acknowledged receipt.
+// External projection — only approved, acknowledged, usable figures. Never held,
+// outstanding, shortage, internal events, routes or raw ids. In a real system
+// this is generated on the server, not hidden with CSS.
 export function externalReport(state) {
-  const r = latestReceipt(state)
+  const counted = state.receipts > 0
   return {
-    reference: state.reference,
-    destination: state.destination,
-    unit: state.unit,
-    deliveredUsable: r ? r.accepted : null,
-    confirmedAt: r ? r.acknowledgedAt : null,
-    note: r ? null : 'No acknowledged receipt yet',
+    reference: 'SHP-0120',
+    deliveredUsable: counted ? state.accepted + state.released : null,
+    confirmed: counted,
+    note: counted ? null : 'No acknowledged receipt yet',
   }
 }
