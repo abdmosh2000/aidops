@@ -1,98 +1,81 @@
 import { useState } from 'react'
+import { Link, Navigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { useNavigate, Link } from 'react-router-dom'
-import { Package, AlertCircle } from 'lucide-react'
+import { Button, Field, Notice, inputCls } from '../components/ui'
 
 export default function Login() {
-  const { signIn } = useAuth()
-  const navigate = useNavigate()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
+  const { status, signIn, signUp } = useAuth()
+  const [mode, setMode] = useState('signin')
+  const [form, setForm] = useState({ name: '', email: '', password: '' })
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [info, setInfo] = useState('')
+  const [busy, setBusy] = useState(false)
 
-  async function handleLogin(e) {
+  if (status !== 'signedOut' && status !== 'loading') return <Navigate to="/dashboard" replace />
+
+  async function submit(e) {
     e.preventDefault()
-    setLoading(true)
-    setError('')
-    const { error } = await signIn(email, password)
-    if (error) { setError(error.message); setLoading(false) }
-    else navigate('/dashboard')
+    setBusy(true); setError(''); setInfo('')
+    if (mode === 'signin') {
+      const { error: err } = await signIn(form.email, form.password)
+      if (err) setError(err.message)
+    } else {
+      const { error: err, needsConfirmation } = await signUp(form.email, form.password, form.name)
+      if (err) setError(err.message)
+      else if (needsConfirmation) setInfo('Check your email to confirm your account, then sign in.')
+    }
+    setBusy(false)
   }
 
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
+
   return (
-    <div className="min-h-screen flex items-center justify-center relative overflow-hidden">
-      {/* Background grid */}
-      <div className="absolute inset-0 opacity-5"
-        style={{ backgroundImage: 'linear-gradient(#34936e 1px, transparent 1px), linear-gradient(90deg, #34936e 1px, transparent 1px)', backgroundSize: '40px 40px' }} />
+    <div className="grid min-h-screen place-items-center bg-canvas px-4">
+      <div className="w-full max-w-md">
+        <div className="mb-8 flex items-center justify-center gap-3">
+          <div className="grid h-10 w-10 place-items-center rounded-xl bg-pine text-white">▤</div>
+          <span className="text-2xl font-bold text-ink">AidOps</span>
+        </div>
 
-      {/* Glow */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-aid-600/20 rounded-full blur-3xl pointer-events-none" />
-
-      <div className="relative z-10 w-full max-w-md px-6">
-        {/* Logo */}
-        <div className="flex items-center gap-3 mb-10 justify-center">
-          <div className="w-10 h-10 bg-aid-500 rounded-xl flex items-center justify-center">
-            <Package size={20} className="text-white" />
+        <form onSubmit={submit} className="space-y-4 rounded-2xl border border-line bg-white p-6 sm:p-8">
+          <div>
+            <h1 className="text-xl font-bold text-ink">{mode === 'signin' ? 'Sign in' : 'Create an account'}</h1>
+            <p className="mt-1 text-sm text-muted">
+              {mode === 'signin' ? 'Use your AidOps account.' : 'Your organisation admin gives you a role after you sign up.'}
+            </p>
           </div>
-          <span className="font-display text-2xl font-800 tracking-tight text-aid-100">AidOps</span>
-        </div>
 
-        <div className="glass rounded-2xl p-8">
-          <h1 className="font-display text-2xl font-bold text-aid-50 mb-1">Welcome back</h1>
-          <p className="text-aid-400 text-sm mb-8">Sign in to your operations dashboard</p>
+          {mode === 'signup' && (
+            <Field label="Full name" htmlFor="name">
+              <input id="name" className={inputCls} value={form.name} onChange={set('name')} autoComplete="name" />
+            </Field>
+          )}
+          <Field label="Email" htmlFor="email">
+            <input id="email" type="email" required className={inputCls} value={form.email} onChange={set('email')} autoComplete="email" />
+          </Field>
+          <Field label="Password" htmlFor="password" hint={mode === 'signup' ? 'At least 8 characters.' : undefined}>
+            <input id="password" type="password" required minLength={mode === 'signup' ? 8 : undefined} className={inputCls}
+              value={form.password} onChange={set('password')} autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} />
+          </Field>
 
-          <form onSubmit={handleLogin} className="space-y-5">
-            <div>
-              <label className="block text-aid-300 text-xs font-medium mb-2 tracking-wider uppercase">Email</label>
-              <input
-                type="email"
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                className="w-full bg-aid-950/60 border border-aid-700/50 rounded-xl px-4 py-3 text-aid-100 placeholder-aid-600 focus:outline-none focus:border-aid-500 transition-colors"
-                placeholder="you@ngo.org"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-aid-300 text-xs font-medium mb-2 tracking-wider uppercase">Password</label>
-              <input
-                type="password"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                className="w-full bg-aid-950/60 border border-aid-700/50 rounded-xl px-4 py-3 text-aid-100 placeholder-aid-600 focus:outline-none focus:border-aid-500 transition-colors"
-                placeholder="••••••••"
-                required
-              />
-            </div>
+          {error && <Notice kind="error">{error}</Notice>}
+          {info && <Notice kind="success">{info}</Notice>}
 
-            {error && (
-              <div className="flex items-center gap-2 text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
-                <AlertCircle size={14} />
-                {error}
-              </div>
-            )}
+          <Button type="submit" variant="primary" busy={busy} className="w-full">
+            {mode === 'signin' ? 'Sign in' : 'Create account'}
+          </Button>
+          <button type="button" className="w-full text-sm text-muted hover:text-ink"
+            onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(''); setInfo('') }}>
+            {mode === 'signin' ? 'New here? Create an account' : 'Already have an account? Sign in'}
+          </button>
+        </form>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-aid-500 hover:bg-aid-400 disabled:opacity-50 text-white font-display font-semibold py-3 rounded-xl transition-colors"
-            >
-              {loading ? 'Signing in...' : 'Sign In'}
-            </button>
-          </form>
-        </div>
-
-        <div className="text-center mt-6">
-          <Link to="/demo" className="inline-block text-aid-300 hover:text-aid-200 text-sm border border-aid-700/50 rounded-xl px-4 py-2 transition-colors">
+        <div className="mt-6 text-center">
+          <Link to="/demo" className="inline-flex min-h-[44px] items-center rounded-xl border border-line bg-white px-4 text-sm font-semibold text-ink hover:border-muted/40">
             Try the interactive demo →
           </Link>
-          <p className="text-aid-600 text-xs mt-2">No account needed · synthetic data</p>
+          <p className="mt-2 text-xs text-muted">No account needed · synthetic data</p>
         </div>
-
-        <p className="text-center text-aid-600 text-xs mt-6">
-          AidOps — Humanitarian Supply Chain Management
-        </p>
       </div>
     </div>
   )

@@ -9,18 +9,16 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "node --test tests/*.test.js",
-    "test:db": "node --test supabase/tests/db.test.mjs"
+    "test:db": "node --test supabase/tests/db.test.mjs",
+    "test:e2e": "node e2e/app.e2e.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.107.0",
-    "html2pdf.js": "^0.14.0",
     "lucide-react": "^1.17.0",
     "qrcode": "^1.5.4",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
-    "react-is": "^19.2.7",
-    "react-router-dom": "^7.17.0",
-    "recharts": "^3.8.1"
+    "react-router-dom": "^7.17.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

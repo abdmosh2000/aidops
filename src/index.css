@@ -6,25 +6,9 @@
 @layer base {
   * { box-sizing: border-box; }
   body {
-    font-family: 'DM Sans', sans-serif;
-    background-color: #0b231b;
-    color: #f0f9f4;
+    font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    background-color: #F4F6F3;
+    color: #152F2B;
     min-height: 100vh;
   }
-}
-
-@layer utilities {
-  .glass {
-    background: rgba(26, 76, 57, 0.4);
-    backdrop-filter: blur(12px);
-    border: 1px solid rgba(138, 205, 176, 0.15);
-  }
-  .glass-light {
-    background: rgba(52, 147, 110, 0.15);
-    backdrop-filter: blur(8px);
-    border: 1px solid rgba(138, 205, 176, 0.2);
-  }
-  .status-critical { @apply bg-red-500/20 text-red-400 border border-red-500/30; }
-  .status-low      { @apply bg-amber-500/20 text-amber-400 border border-amber-500/30; }
-  .status-ok       { @apply bg-green-500/20 text-green-400 border border-green-500/30; }
 }

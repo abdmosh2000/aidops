@@ -1,91 +1,61 @@
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink } from 'react-router-dom'
+import { LogOut, PlayCircle } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
-import {
-  LayoutDashboard, Package, MapPin, QrCode,
-  Truck, FileText, LogOut, Wifi, WifiOff, Package2
-} from 'lucide-react'
-import { useState, useEffect } from 'react'
+import { navItems } from './nav'
 
-const navItems = [
-  { to: '/dashboard',  icon: LayoutDashboard, label: 'Dashboard' },
-  { to: '/inventory',  icon: Package,          label: 'Inventory' },
-  { to: '/locations',  icon: MapPin,            label: 'Locations' },
-  { to: '/shipments',  icon: QrCode,            label: 'Shipments' },
-  { to: '/routes',     icon: Truck,             label: 'Routes' },
-  { to: '/reports',    icon: FileText,          label: 'Reports' },
-]
+function roleSummary(memberships, sitesById) {
+  return memberships
+    .map((m) => `${m.role}${m.site_id ? ` · ${sitesById[m.site_id]?.name ?? 'site'}` : ''}`)
+    .join(', ')
+}
 
-export default function Sidebar() {
-  const { profile, signOut } = useAuth()
-  const navigate = useNavigate()
-  const [online, setOnline] = useState(navigator.onLine)
-
-  useEffect(() => {
-    const on  = () => setOnline(true)
-    const off = () => setOnline(false)
-    window.addEventListener('online', on)
-    window.addEventListener('offline', off)
-    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off) }
-  }, [])
-
-  async function handleSignOut() {
-    await signOut()
-    navigate('/login')
-  }
+export default function Sidebar({ sitesById }) {
+  const { user, org, orgs, memberships, selectOrg, signOut } = useAuth()
+  const items = navItems(memberships)
 
   return (
-    <aside className="w-64 min-h-screen glass border-r border-aid-700/30 flex flex-col">
-      {/* Logo */}
-      <div className="flex items-center gap-3 px-6 py-6 border-b border-aid-700/30">
-        <div className="w-8 h-8 bg-aid-500 rounded-lg flex items-center justify-center">
-          <Package2 size={16} className="text-white" />
-        </div>
-        <span className="font-display text-xl font-bold text-aid-100">AidOps</span>
+    <aside className="hidden w-[224px] shrink-0 flex-col bg-pine text-[#CFE6DD] md:flex">
+      <div className="flex items-center gap-2.5 px-5 py-5">
+        <div className="grid h-8 w-8 place-items-center rounded-lg bg-action text-white">▤</div>
+        <span className="text-xl font-bold text-white">AidOps</span>
       </div>
 
-      {/* Online status */}
-      <div className={`mx-4 mt-4 flex items-center gap-2 text-xs px-3 py-2 rounded-lg ${online ? 'status-ok' : 'status-critical'}`}>
-        {online ? <Wifi size={12} /> : <WifiOff size={12} />}
-        {online ? 'Connected' : 'Offline — changes queued'}
+      <div className="px-4">
+        {orgs.length > 1 ? (
+          <label className="block text-xs">
+            <span className="mb-1 block uppercase tracking-wide text-[#CFE6DD]/60">Organisation</span>
+            <select value={org.id} onChange={(e) => selectOrg(e.target.value)}
+              className="w-full rounded-lg border border-white/15 bg-white/5 px-2 py-2 text-sm text-white">
+              {orgs.map((o) => <option key={o.id} value={o.id} className="text-ink">{o.name}</option>)}
+            </select>
+          </label>
+        ) : (
+          <div className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white">{org.name}</div>
+        )}
       </div>
 
-      {/* Nav */}
-      <nav className="flex-1 px-3 py-6 space-y-1">
-        {navItems.map(({ to, icon: Icon, label }) => (
-          <NavLink
-            key={to}
-            to={to}
+      <nav className="flex-1 space-y-1 px-3 py-5" aria-label="Main">
+        {items.map(({ to, icon: Icon, label }) => (
+          <NavLink key={to} to={to}
             className={({ isActive }) =>
-              `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                isActive
-                  ? 'bg-aid-500/20 text-aid-300 border border-aid-500/30'
-                  : 'text-aid-500 hover:text-aid-300 hover:bg-aid-800/40'
-              }`
-            }
-          >
-            <Icon size={16} />
-            {label}
+              `flex min-h-[44px] items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${
+                isActive ? 'bg-white/10 text-white shadow-[inset_3px_0_0_#56B08D]' : 'text-[#CFE6DD]/80 hover:bg-white/5 hover:text-white'
+              }`}>
+            <Icon size={16} aria-hidden="true" /> {label}
           </NavLink>
         ))}
+        <NavLink to="/demo" className="mt-4 flex min-h-[44px] items-center gap-3 rounded-xl px-3 text-sm text-[#CFE6DD]/70 hover:text-white">
+          <PlayCircle size={16} aria-hidden="true" /> Public demo
+        </NavLink>
       </nav>
 
-      {/* User */}
-      <div className="px-4 py-4 border-t border-aid-700/30">
-        <div className="flex items-center gap-3 mb-3">
-          <div className="w-8 h-8 rounded-full bg-aid-600 flex items-center justify-center text-white text-xs font-bold">
-            {profile?.full_name?.[0] ?? 'U'}
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-aid-200 text-xs font-medium truncate">{profile?.full_name ?? 'User'}</p>
-            <p className="text-aid-500 text-xs capitalize">{profile?.role ?? 'staff'}</p>
-          </div>
-        </div>
-        <button
-          onClick={handleSignOut}
-          className="w-full flex items-center gap-2 text-aid-500 hover:text-red-400 text-xs px-3 py-2 rounded-lg hover:bg-red-500/10 transition-all"
-        >
-          <LogOut size={13} />
-          Sign out
+      <div className="border-t border-white/10 px-4 py-4 text-xs">
+        <p className="text-[#CFE6DD]/60">Changes need a connection. Offline capture is not available yet.</p>
+        <p className="mt-3 truncate text-sm text-white" title={user?.email}>{user?.email}</p>
+        <p className="mt-0.5 text-[#CFE6DD]/70 capitalize">{roleSummary(memberships, sitesById)}</p>
+        <button type="button" onClick={signOut}
+          className="mt-3 inline-flex min-h-[36px] items-center gap-2 rounded-lg px-2 text-[#CFE6DD]/80 hover:bg-white/5 hover:text-white">
+          <LogOut size={14} aria-hidden="true" /> Sign out
         </button>
       </div>
     </aside>

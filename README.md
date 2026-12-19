@@ -1,67 +1,68 @@
 # AidOps
 
-A lightweight, offline-first prototype for humanitarian supply-chain coordination: it reconciles dispatched, accepted, damaged and unconfirmed stock across sites, and shows how delayed reporting affects delivery figures.
+A supply-chain coordination tool for small humanitarian organisations. It tracks stock across sites and moves it with shipments from dispatch to a confirmed receipt. It keeps unconfirmed and damaged stock separate from usable stock until someone with authority decides.
 
-> **Status: prototype.** The interactive demo uses synthetic data and makes no network calls. The authenticated app and its database are **not** verified for real operational data. Do not enter real inventories, routes, staff or beneficiary records. See [Limitations](#limitations).
+> **Status: working prototype.** The signed-in app runs on a secured database with tested, transactional commands. It is **not** validated for real operations: offline capture is not built and no field testing has been done. Do not enter real inventories, routes, staff or beneficiary records. See [Limitations](#limitations).
 
-## Try the demo
+## Two ways to try it
 
-The demo runs with **no account and no credentials** at the `/demo` route.
+**Public demo** (`/demo`): no account, synthetic data, no network calls. One fictional 120-kit transfer, in English and Arabic, with a simulated connection.
 
-```bash
-npm install
-npm run dev
-# open http://localhost:5173/demo
-```
+**Signed-in app** (`/login`):
 
-It opens on the receiving screen of a fictional transfer (`SHP-0120`, 120 hygiene kits, Central store → Cedar clinic). You can:
+1. Create an account, then create an organisation (you become its admin).
+2. In **Setup**, choose **Add sample setup**: two fictional sites and 340 hygiene kits.
+3. In **Shipments**, create a shipment, dispatch it, and count what arrived.
+4. Differences and damaged stock appear under **Open cases**. Whoever counted a delivery can't approve its shortage or disposal, so add a second account as coordinator on the **Team** page to finish the flow.
 
-- count a partial delivery (112 usable, 5 damaged) and see the 3-kit gap kept open as *unconfirmed*, never silently lost;
-- switch to Arabic (RTL) mid-entry — your values are preserved;
-- go offline, save on the device, simulate a failed upload, and retry;
-- replay the same acknowledgement and confirm it never double-credits;
-- read the stock ledger (the 340-kit accounting check) and an operational vs donor-facing report.
-
-## Quick start
+## Commands
 
 ```bash
 npm install
 npm run dev        # dev server
 npm run build      # production build
-npm run lint       # eslint
-npm test           # pure-domain tests (node --test, no browser/network)
+npm run lint       # eslint (blocking in CI)
+npm test           # unit tests: domain, KPIs, parsing, permissions, data layer
+npm run test:db    # database tests: needs a throwaway Postgres (PG* env vars)
+npm run test:e2e   # browser test of the signed-in app: Postgres + Playwright
 ```
 
-## Environment variables
+CI runs four checks on every pull request: lint/unit/build, the database tests on Postgres 17, and the full browser workflow.
 
-The authenticated app reads these at build time (Vite). The **anon key is a browser-publishable key** and is expected to be visible in the client bundle; real protection comes from database Row-Level Security, not from hiding it. Copy `.env.example` to `.env` and fill in your own values. Never commit `.env`.
+## Environment variables
 
 ```
 VITE_SUPABASE_URL=
 VITE_SUPABASE_ANON_KEY=
 ```
 
+The anon key is meant to be public. Protection comes from row-level security and the database functions, not from hiding the key. Copy `.env.example` to `.env`, and never commit `.env`.
+
 ## Architecture
 
-- **`src/domain/`** — pure, framework-free model of a transfer (`transfer.js`) and its projections (`metrics.js`). This is the single source of truth for the screen, ledger, queue and report. No JSX, storage or network.
-- **`src/demo/`** — the isolated `/demo` route: a fixed fictional scenario, bilingual EN/AR UI, and a simulated connection. Imports only the domain model.
-- **`src/AuthenticatedApp.jsx`** — the signed-in app (dashboard, inventory, shipments, …). Code-split and loaded lazily, so the demo never pulls in the Supabase client.
-- **`tests/`** — `node --test` coverage of the domain model, including the full conservation regression and idempotent acknowledgement.
+| Path | What it does |
+|---|---|
+| `supabase/migrations/` | Tables, row-level security, and one transactional function per command (create, dispatch, receive, approve shortage, release/dispose, cancel). Additive: the legacy prototype tables are left untouched. |
+| `src/data/` | `queries.js`: single-table reads through RLS. `supabaseAdapter.js`: the only write path; retry-safe operation ids, error codes, never fake data. `demoAdapter.js`: in-memory for `/demo`. |
+| `src/domain/` | Pure logic: the transfer model, KPIs, quantity parsing, permissions and decision previews, FEFO picking, reorder planning. |
+| `src/pages/`, `src/components/` | The signed-in screens: Dashboard, Shipments (list, new, detail), Inventory, Open cases, Setup, Team, Onboarding. |
+| `src/demo/` | The public demo. Loaded separately and never imports the Supabase client. |
+| `tests/`, `supabase/tests/`, `e2e/` | Unit, database and browser tests. |
 
-## Database / migrations
+## How safety is enforced
 
-`supabase-schema.sql` is the original bootstrap schema. Treat it as a starting point, not a verified production schema — the reliable-transfers, offline and permissions work is not done yet. Do **not** re-run the bootstrap over a database that already holds data. Future migrations should be additive and reviewed.
+- **Access:** members see only their organisation; site staff see only their sites. Browsers cannot write tables directly.
+- **Safe saving:** every action is all-or-nothing on the server, checks the record version (a stale screen gets a conflict, not an overwrite), and is idempotent. A retry after a dropped connection never counts twice.
+- **Separation of duties:** whoever recorded a receipt cannot approve its shortage, release or disposal.
+- **History:** stock movements and receipts are append-only.
 
 ## Limitations
 
-- The demo is a **simulation**: in-memory, fixed clock, no persistence, no network.
-- Real offline recovery, atomic server-side transfers, and per-organisation/role permissions (Row-Level Security) are **not** implemented or verified.
-- The authenticated app requires valid Supabase env vars to run; without them, only `/demo` works.
-- Stock figures are kits/site receipts — they are **not** "people reached". Any external publication needs separate review.
+- **No offline capture yet.** The signed-in app needs a connection. The demo only simulates offline.
+- **English only** in the signed-in app; the demo is English and Arabic.
+- **Routes and donor reports** from the first prototype are retired until rebuilt on the new data.
+- **Not field-validated.** Figures are facility receipts, not "people reached".
 
-## Known issues / next steps
+## Next steps
 
-- Tighten Supabase RLS from broad authenticated access to scoped org/site/role rules.
-- Make the receipt flow write through an atomic, idempotent server boundary.
-- Durable IndexedDB outbox with real replay (currently simulated in the demo).
-- Rebuild the authenticated Shipments screen on the shared domain model.
+Durable offline outbox (IndexedDB) for counting without a connection, Arabic in the signed-in app, printable waybill and receiving note, shift-handover acknowledgement, and testing with practitioners.
