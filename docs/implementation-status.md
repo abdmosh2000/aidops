@@ -1,6 +1,6 @@
 # AidOps — implementation status
 
-_Updated 2026-12-19 (UTC). Checklist: `verification/Acceptance_Checklist.csv` — **29 VERIFIED, 13 PARTIAL, 15 BLOCKED** of 57._
+_Updated 2026-12-19 (UTC). Checklist: `verification/Acceptance_Checklist.csv` — **31 VERIFIED, 16 PARTIAL, 10 BLOCKED** of 57._
 
 ## Run it
 
@@ -11,9 +11,10 @@ npm test            # 32 unit tests (domain, KPIs, parsing, adapter)
 npm run build
 # database tests: any throwaway Postgres 15+ superuser connection
 PGHOST=... PGPORT=... PGUSER=postgres PGPASSWORD=... npm run test:db   # 22 tests
+npm run test:e2e  # browser workflow, 18 checks (Postgres + Playwright)
 ```
 
-CI runs both: a `check` job (lint, unit tests, build) and a `database` job that applies the migration to a fresh Postgres 17 and runs the database tests.
+CI runs three jobs: `check` (lint, unit tests, build), `database` (migration + 22 database tests on Postgres 17) and `browser` (the full signed-in workflow in Chromium).
 
 ## What changed in this pass
 
@@ -47,13 +48,29 @@ The migration was applied to the hosted Aidops Supabase project as version `2026
 - Supabase security advisor: 15 "signed-in users can execute SECURITY DEFINER function" warnings, which is the intended design (each command checks role and site itself), and leaked-password protection disabled (an Auth dashboard setting).
 - The legacy tables are untouched, so the deployed app behaves as before.
 
+## Signed-in app rebuilt on the operations database
+
+The legacy screens (Dashboard, Inventory, Locations, Shipments, Routes, Reports) and their direct table writes are removed. The signed-in app now reads through row-level security and writes only through the transactional database functions:
+
+- **Onboarding:** a signed-in user without a membership can create an organisation (becoming its admin) or share their user ID to be added. Sign-up never assigns a role.
+- **Setup:** sites, products and lots, opening stock (once per site and lot), plus a one-click fictional sample setup.
+- **Shipments:** create with lines (origin stock shown; lines reset when the origin changes), dispatch, cancel while pending, count receipts per line (blank by default, Arabic digits accepted, "counted at" kept separate from server confirmation), and decide differences: approve shortage, release or dispose, each with a before/after preview and a required reason. Stale screens get a version conflict and reload; network failures retry with the same operation id.
+- **Inventory:** usable and on-hold stock per site and lot, expiry flags, totals per product and unit.
+- **Open cases** and a **Dashboard** led by decisions needed, shipments in progress and stock by product, with failed reads shown as unavailable, never as zero.
+- **Team:** admins grant, disable and restore roles by user ID.
+
+**Browser test** (`e2e/app.e2e.mjs`, 18 checks, also a CI job): Chromium drives the built app as three users. API calls are answered in-process by running the real queries and database functions on the real migration as the signed-in user with RLS on; only sign-in is simulated. It covers onboarding, sample setup, create → dispatch → receive 112 + 5 (typed in Arabic digits), the counter being blocked from approving, adding a coordinator, shortage approval and disposal to a closed shipment, a failed read with retry, a stale-tab version conflict, phone layout without sideways scroll, and an outsider seeing nothing. The database then shows store 180, clinic 152 and 340 kits accounted for.
+
+Two real bugs found by it and fixed: a receipt entered in the same minute as dispatch was rejected because the default "counted at" dropped the seconds, and the sample-setup confirmation disappeared as soon as sites existed.
+
 ## Still open (honest list)
 
-- **Signed-in screens still use the legacy handlers** (`src/pages/Shipments.jsx` etc.). They need rebuilding on `supabaseAdapter` before the new tables are used by the app.
+- **Arabic in the signed-in app** (the demo is bilingual); **routes and donor reports** were retired with the legacy screens and are not yet rebuilt.
+- **Legacy tables** still exist with their original broad policies. The app no longer uses them; revoking access is a follow-up migration once this is deployed.
 - **Durable offline outbox** (B14–B18): IndexedDB queue that survives closing the app, single sender, user isolation. The server side it needs (idempotent replay) is done.
 - **Legacy data upgrade** (B02), compensating corrections (B13), return workflow after dispatch, shift acknowledgement (H09), waybill document (D02).
 - **Release items** needing a host, devices or people: deep links (R02), rollback rehearsal (R03), browser/keyboard/print inspection (U01–U03, U08), field validation (R05).
 
 ## Release decision
 
-The public demo can be shown as a tested, bilingual prototype. The database layer is live on the Aidops project but not yet used by the signed-in screens. Operational use stays blocked until the signed-in screens use the new commands, the offline outbox exists, and the release checks above are done.
+The public demo can be shown as a tested, bilingual prototype. The signed-in app runs on the secured database layer and is ready for supervised trials with fictional data. Operational use stays blocked until the signed-in screens use the new commands, the offline outbox exists, and the release checks above are done.
