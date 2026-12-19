@@ -17,7 +17,7 @@ import pg from 'pg'
 
 const here = new URL('.', import.meta.url)
 const STUB = readFileSync(new URL('./supabase_stub.sql', here), 'utf8')
-const MIGRATION = readFileSync(new URL('../migrations/20261219000001_operations_core.sql', here), 'utf8')
+const MIGRATION = readFileSync(new URL('../migrations/20261219014519_operations_core.sql', here), 'utf8')
 const DB = `aidops_test_${process.pid}_${Date.now()}`
 
 let admin // superuser connection to the test database

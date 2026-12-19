@@ -26,7 +26,7 @@ CI runs both: a `check` job (lint, unit tests, build) and a `database` job that 
 
 **Database security and safe saving (Phase 2 core)**
 
-`supabase/migrations/20261219000001_operations_core.sql` is additive: the legacy prototype tables are untouched, so the current signed-in app keeps working.
+`supabase/migrations/20261219014519_operations_core.sql` is additive: the legacy prototype tables are untouched, so the current signed-in app keeps working.
 
 - *Access control.* Row-level security on all 12 tables. Members see only their organisation; site-scoped staff see only their sites. Browsers can read through RLS but cannot insert, update or delete any table. Roles come from admin-managed memberships, never from sign-up.
 - *Safe saving.* Create, dispatch, receive, approve shortage, release/dispose and cancel are each one transactional database function. Each authenticates the caller, checks role and site, locks rows in a fixed order, rejects stale versions (`VERSION_CONFLICT`), enforces the stock equations (also as table CHECK constraints), writes movements + balances + line state together, and rolls back fully on any error.
@@ -37,9 +37,15 @@ CI runs both: a `check` job (lint, unit tests, build) and a `database` job that 
 
 Proven by `supabase/tests/db.test.mjs` (22 tests, stable across repeated runs): RLS on every table; anonymous access blocked; direct writes denied; cross-organisation and cross-site isolation; role, site, disabled-membership and self-approval checks; the full 120-kit transfer (152 / 5 / 3, 340 accounted); both resolution paths (160 and 152); replay, mismatch and stale-version handling; atomic multi-line create and receipt rollback; one line received while another stays in transit; two concurrent 80-kit dispatches from 100 (exactly one commits, 20 remain); the same receipt from two connections at once (one commit); append-only ledger; cancel vs return; expired lot blocked.
 
-## Not applied to the hosted Supabase project yet
+## Applied to the hosted Aidops project (19 Dec 2026)
 
-Everything above was tested on a throwaway local Postgres 16 with a stub of Supabase's auth roles, and runs on Postgres 17 in CI. It has **not** been applied to the hosted Aidops project, which is currently paused on the free plan.
+The migration was applied to the hosted Aidops Supabase project as version `20261219014519` (memorix was paused to stay within the free plan's two active projects). Verified after applying:
+
+- The live function definitions hash identically to the locally tested migration (`a9653fb7…`).
+- RLS is on for all 12 new tables, with 12 read policies.
+- Anonymous visitors cannot read stock or call commands; signed-in users cannot insert/update stock or movements directly; internal helpers are not executable from the API.
+- Supabase security advisor: 15 "signed-in users can execute SECURITY DEFINER function" warnings, which is the intended design (each command checks role and site itself), and leaked-password protection disabled (an Auth dashboard setting).
+- The legacy tables are untouched, so the deployed app behaves as before.
 
 ## Still open (honest list)
 
@@ -50,4 +56,4 @@ Everything above was tested on a throwaway local Postgres 16 with a stub of Supa
 
 ## Release decision
 
-The public demo can be shown as a tested, bilingual prototype. The database layer is ready to apply to a development project. Operational use stays blocked until the signed-in screens use the new commands, the offline outbox exists, and the release checks above are done.
+The public demo can be shown as a tested, bilingual prototype. The database layer is live on the Aidops project but not yet used by the signed-in screens. Operational use stays blocked until the signed-in screens use the new commands, the offline outbox exists, and the release checks above are done.

@@ -1,7 +1,7 @@
 // Supabase adapter for real operations.
 //
 // Every write goes through one of the transactional database functions in
-// supabase/migrations/20261219000001_operations_core.sql. The browser never
+// supabase/migrations/20261219014519_operations_core.sql. The browser never
 // writes tables directly (the database refuses it), so this module is the only
 // write path. It:
 //   - generates a client operation id per command, so a retry after a dropped
