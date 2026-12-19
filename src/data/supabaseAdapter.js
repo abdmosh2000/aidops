@@ -44,8 +44,16 @@ export function createSupabaseAdapter(supabase) {
   // Call an RPC. On a network failure the SAME operation id can be retried with
   // retry(); the server returns the original result if it already committed.
   async function call(fn, args) {
-    const { data, error } = await supabase.rpc(fn, args)
-    if (error) return { ok: false, code: mapError(error), retryable: mapError(error) === 'NETWORK', args, fn }
+    let data, error
+    try {
+      ;({ data, error } = await supabase.rpc(fn, args))
+    } catch (err) {
+      error = err
+    }
+    if (error) {
+      const code = mapError(error)
+      return { ok: false, code, retryable: code === 'NETWORK', args, fn }
+    }
     return { ok: true, data, replayed: Boolean(data?.replayed) }
   }
 
@@ -53,6 +61,31 @@ export function createSupabaseAdapter(supabase) {
     // Re-send a failed command with its original operation id and payload.
     retry(failed) {
       return call(failed.fn, failed.args)
+    },
+
+    // ---- organisation setup ----
+    createOrganisation({ name }) {
+      return call('create_organisation', { p_name: name })
+    },
+
+    createSite({ org, name, kind }) {
+      return call('create_site', { p_org: org, p_name: name, p_kind: kind })
+    },
+
+    createLot({ org, sku, productName, unit, lotCode, expiry = null }) {
+      return call('create_lot', {
+        p_org: org, p_sku: sku, p_product_name: productName, p_unit: unit, p_lot_code: lotCode, p_expiry: expiry,
+      })
+    },
+
+    recordOpening({ org, site, lot, quantity, eventAt = new Date().toISOString(), operationId = newOperationId() }) {
+      return call('record_opening_balance', {
+        p_operation_id: operationId, p_org: org, p_site: site, p_lot: lot, p_quantity: quantity, p_event_at: eventAt,
+      })
+    },
+
+    setMembership({ org, user, role, site = null, active = true }) {
+      return call('set_membership', { p_org: org, p_user: user, p_role: role, p_site: site, p_active: active })
     },
 
     createTransfer({ org, reference, fromSite, toSite, dueAt = null, lines, operationId = newOperationId() }) {
