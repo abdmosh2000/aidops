@@ -11,7 +11,7 @@ npm test            # 32 unit tests (domain, KPIs, parsing, adapter)
 npm run build
 # database tests: any throwaway Postgres 15+ superuser connection
 PGHOST=... PGPORT=... PGUSER=postgres PGPASSWORD=... npm run test:db   # 22 tests
-npm run test:e2e  # browser workflow, 18 checks (Postgres + Playwright)
+npm run test:e2e  # browser workflow, 21 checks (Postgres + Playwright)
 ```
 
 CI runs three jobs: `check` (lint, unit tests, build), `database` (migration + 22 database tests on Postgres 17) and `browser` (the full signed-in workflow in Chromium).
