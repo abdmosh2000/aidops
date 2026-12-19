@@ -1,0 +1,168 @@
+/* Scoped demo styles. Everything lives under .aidops-demo so the existing
+   authenticated app's dark theme is untouched. Implements the build plan's
+   section 5 tokens: deep pine rail, neutral canvas, crisp work surfaces, and
+   semantic colours for in-transit / held / discrepancy / acknowledged.
+   RTL is handled with logical properties so Arabic mirrors correctly. */
+
+.aidops-demo {
+  --pine: #102f2b;
+  --pine-text: #cfe6dd;
+  --canvas: #f4f6f3;
+  --surface: #ffffff;
+  --separator: #dce4de;
+  --text: #152f2b;
+  --text-muted: #536961;
+  --action: #116753;
+  --action-hover: #0d5343;
+  --transit: #1d4ed8;
+  --transit-bg: #eaf0fe;
+  --hold: #b45309;
+  --hold-bg: #fdf3e5;
+  --discrepancy: #9a3412;
+  --discrepancy-bg: #fbeae3;
+  --ack: #15803d;
+  --ack-bg: #e8f5ec;
+  --radius: 14px;
+  --radius-sm: 10px;
+  --gap: 16px;
+
+  background: var(--canvas);
+  color: var(--text);
+  min-height: 100vh;
+  font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.aidops-demo[dir='rtl'] {
+  font-family: 'Noto Sans Arabic', 'DM Sans', system-ui, sans-serif;
+}
+.aidops-demo * { box-sizing: border-box; }
+.aidops-demo .num { font-variant-numeric: tabular-nums; }
+.aidops-demo .mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* ---- Shell ---- */
+.aidops-demo .shell { display: flex; min-height: 100vh; }
+.aidops-demo .rail {
+  inline-size: 220px;
+  background: var(--pine);
+  color: var(--pine-text);
+  padding: 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  flex-shrink: 0;
+}
+.aidops-demo .rail .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; color: #fff; }
+.aidops-demo .rail .brand .dot { inline-size: 26px; block-size: 26px; border-radius: 8px; background: var(--action); display: grid; place-items: center; color: #fff; font-size: 14px; }
+.aidops-demo .rail .badge {
+  font-size: 11px; letter-spacing: .04em; text-transform: uppercase;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14);
+  color: var(--pine-text); padding: 6px 10px; border-radius: 999px; align-self: flex-start;
+}
+.aidops-demo .rail .rail-note { font-size: 13px; color: rgba(207,230,221,.75); margin-block-start: auto; }
+
+.aidops-demo .main { flex: 1; min-inline-size: 0; padding: 24px clamp(16px, 4vw, 40px); }
+.aidops-demo .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block-end: 20px; flex-wrap: wrap; }
+.aidops-demo .topbar h1 { font-size: clamp(22px, 3vw, 30px); margin: 0; font-weight: 700; }
+.aidops-demo .topbar .q { color: var(--text-muted); font-size: 14px; margin-block-start: 2px; }
+
+.aidops-demo .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* ---- Buttons & controls (44px min targets) ---- */
+.aidops-demo button {
+  font: inherit; cursor: pointer; border-radius: var(--radius-sm);
+  min-block-size: 44px; padding: 0 16px; border: 1px solid var(--separator);
+  background: var(--surface); color: var(--text);
+  transition: background 160ms ease, border-color 160ms ease;
+}
+.aidops-demo button:hover:not(:disabled) { border-color: #c2cec7; }
+.aidops-demo button:disabled { opacity: .5; cursor: not-allowed; }
+.aidops-demo button.primary { background: var(--action); border-color: var(--action); color: #fff; font-weight: 600; }
+.aidops-demo button.primary:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
+.aidops-demo button.ghost { background: transparent; }
+.aidops-demo button.pill { min-block-size: 36px; padding: 0 12px; border-radius: 999px; font-size: 13px; }
+.aidops-demo button[aria-pressed='true'] { background: var(--pine); color: #fff; border-color: var(--pine); }
+.aidops-demo :focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .aidops-demo * { transition: none !important; }
+}
+
+/* ---- Cards & layout ---- */
+.aidops-demo .grid { display: grid; grid-template-columns: 1.1fr .9fr; gap: var(--gap); align-items: start; }
+.aidops-demo .card {
+  background: var(--surface); border: 1px solid var(--separator);
+  border-radius: var(--radius); padding: 18px;
+}
+.aidops-demo .card h2 { font-size: 15px; margin: 0 0 14px; font-weight: 700; }
+.aidops-demo .stack { display: flex; flex-direction: column; gap: var(--gap); }
+
+/* ---- Transfer strip ---- */
+.aidops-demo .strip { display: flex; align-items: stretch; gap: 10px; }
+.aidops-demo .node { flex: 1; text-align: center; background: var(--canvas); border: 1px solid var(--separator); border-radius: var(--radius-sm); padding: 12px 8px; }
+.aidops-demo .node .label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+.aidops-demo .node .name { font-weight: 600; font-size: 14px; margin-block-start: 2px; }
+.aidops-demo .node .qty { font-size: 22px; font-weight: 700; margin-block-start: 4px; }
+.aidops-demo .arrow { display: grid; place-items: center; color: var(--text-muted); font-size: 20px; }
+.aidops-demo[dir='rtl'] .arrow { transform: scaleX(-1); }
+
+/* ---- Receipt form ---- */
+.aidops-demo .field { display: flex; flex-direction: column; gap: 6px; margin-block-end: 12px; }
+.aidops-demo .field label { font-size: 13px; font-weight: 600; }
+.aidops-demo .field input {
+  font: inherit; min-block-size: 44px; padding: 0 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--separator); background: var(--surface); color: var(--text);
+}
+.aidops-demo .field .hint { font-size: 12px; color: var(--text-muted); }
+.aidops-demo .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.aidops-demo .errors { background: var(--discrepancy-bg); border: 1px solid #f0cbbb; color: var(--discrepancy); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 13px; margin-block-end: 12px; }
+.aidops-demo .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-block-start: 6px; }
+
+/* ---- Status chips ---- */
+.aidops-demo .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid transparent; }
+.aidops-demo .chip.transit { background: var(--transit-bg); color: var(--transit); }
+.aidops-demo .chip.hold { background: var(--hold-bg); color: var(--hold); }
+.aidops-demo .chip.disc { background: var(--discrepancy-bg); color: var(--discrepancy); }
+.aidops-demo .chip.ack { background: var(--ack-bg); color: var(--ack); }
+.aidops-demo .chip.device { background: #eef1ee; color: var(--text-muted); }
+
+/* ---- Ledger ---- */
+.aidops-demo .ledger { width: 100%; border-collapse: collapse; font-size: 14px; }
+.aidops-demo .ledger th, .aidops-demo .ledger td { text-align: start; padding: 8px 6px; border-block-end: 1px solid var(--separator); }
+.aidops-demo .ledger td.n { text-align: end; }
+.aidops-demo .ledger tr.total td { font-weight: 700; border-block-end: none; border-block-start: 2px solid var(--text); }
+
+/* ---- Timeline ---- */
+.aidops-demo .events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.aidops-demo .events li { display: flex; gap: 10px; font-size: 13px; }
+.aidops-demo .events .when { color: var(--text-muted); min-inline-size: 72px; }
+
+/* ---- Queue ---- */
+.aidops-demo .qitem { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-block-end: 1px solid var(--separator); }
+.aidops-demo .qitem:last-child { border-block-end: none; }
+
+/* ---- Report ---- */
+.aidops-demo .seg { display: inline-flex; border: 1px solid var(--separator); border-radius: 999px; overflow: hidden; }
+.aidops-demo .seg button { min-block-size: 36px; border: none; border-radius: 0; background: var(--surface); }
+.aidops-demo .seg button[aria-pressed='true'] { background: var(--pine); color: #fff; }
+.aidops-demo .kv { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-block-end: 1px dashed var(--separator); font-size: 14px; }
+.aidops-demo .kv:last-child { border-block-end: none; }
+.aidops-demo .muted { color: var(--text-muted); }
+
+/* ---- Phone ---- */
+@media (max-width: 760px) {
+  .aidops-demo .rail { display: none; }
+  .aidops-demo .grid { grid-template-columns: 1fr; }
+  .aidops-demo .mobile-badge { display: inline-flex; }
+}
+.aidops-demo .mobile-badge { display: none; }
+
+/* ---- Print: only acknowledged, approved figures ---- */
+@media print {
+  .aidops-demo { background: #fff; }
+  .aidops-demo .rail, .aidops-demo .controls, .aidops-demo .no-print,
+  .aidops-demo .receipt-card, .aidops-demo .queue-card, .aidops-demo .connection-card { display: none !important; }
+  .aidops-demo .card { border: 1px solid #999; break-inside: avoid; }
+}

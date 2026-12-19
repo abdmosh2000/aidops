@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import { Package, AlertCircle } from 'lucide-react'
 
 export default function Login() {
@@ -81,6 +81,13 @@ export default function Login() {
               {loading ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
+        </div>
+
+        <div className="text-center mt-6">
+          <Link to="/demo" className="inline-block text-aid-300 hover:text-aid-200 text-sm border border-aid-700/50 rounded-xl px-4 py-2 transition-colors">
+            Try the interactive demo →
+          </Link>
+          <p className="text-aid-600 text-xs mt-2">No account needed · synthetic data</p>
         </div>
 
         <p className="text-center text-aid-600 text-xs mt-6">
