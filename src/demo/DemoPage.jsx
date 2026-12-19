@@ -1,106 +1,117 @@
-import { useState, useMemo, useRef } from 'react'
+import { useState, useMemo } from 'react'
 import './demo.css'
-import { SCENARIO, translator, formatTime } from './scenario.js'
+import { SCENARIO, translator, codeMessage, formatTime } from './scenario.js'
+import { metrics, tryPost } from '../domain/transfer.js'
+import { createDemoAdapter } from '../data/demoAdapter.js'
 import {
-  createTransfer, dispatch, queueReceipt, acknowledge, reject, reset as resetTransfer,
-  validateReceipt, accountedTotal,
-} from '../domain/transfer.js'
-import {
-  shares, timeliness, usableAcrossFacilities,
-  operationalReport, externalReport,
+  kpis, timing, onTimeInFull, handover, operationalReport, externalReport,
 } from '../domain/metrics.js'
+import { pickFEFO } from '../domain/picking.js'
+import { reorderPlan } from '../domain/replenishment.js'
 
-// Parse a count input: blank or non-numeric -> NaN so validation rejects it.
 function parseCount(raw) {
   const s = String(raw).trim()
   if (s === '') return NaN
   return Number(s)
 }
-
 function Bidi({ children }) { return <bdi dir="ltr">{children}</bdi> }
 
 export default function DemoPage() {
   const [lang, setLang] = useState('en')
-  const [state, setState] = useState(() => dispatch(createTransfer(), SCENARIO.fixture.dispatchedAt))
+  const [adapter] = useState(() => createDemoAdapter())
+  const [state, setState] = useState(() => adapter.snapshot())
+  const [firstCount, setFirstCount] = useState(null)
   const [online, setOnline] = useState(true)
   const [failNext, setFailNext] = useState(false)
   const [form, setForm] = useState({ accepted: String(SCENARIO.prefill.accepted), held: String(SCENARIO.prefill.held) })
-  const [uploadState, setUploadState] = useState('none') // none | queued | sending | failed | confirmed
+  const [uploadState, setUploadState] = useState('none') // none|queued|sending|failed|confirmed
   const [errors, setErrors] = useState([])
   const [live, setLive] = useState('')
+  const [reportView, setReportView] = useState('operational')
+  const [holdTen, setHoldTen] = useState(false)
 
   const t = useMemo(() => translator(lang), [lang])
   const dir = lang === 'ar' ? 'rtl' : 'ltr'
-  const opId = SCENARIO.receiptOperationId
+  const reasons = SCENARIO.reasons[lang]
 
-  const sh = shares(state)
-  const time = timeliness(state)
+  const m = metrics(state)
+  const k = kpis(state)
+  const time = timing(SCENARIO)
+  const otif = onTimeInFull(state, time)
   const opReport = operationalReport(state)
   const extReport = externalReport(state)
 
-  function announce(key) { setLive(t(key)) }
-
-  function onSave() {
-    const accepted = parseCount(form.accepted)
-    const held = parseCount(form.held)
-    const problems = validateReceipt(state, { accepted, held })
-    if (problems.length) { setErrors(problems); return }
-    setErrors([])
-    setState((s) => queueReceipt(s, { accepted, held, id: opId, occurredAt: SCENARIO.occurredAt }))
-    setUploadState('queued')
-    announce('savedOnDevice')
+  function announce(msg) { setLive(msg) }
+  function submit(cmd) {
+    const r = adapter.submit(cmd)
+    if (r.ok) { setState(r.state); setErrors([]) } else { setErrors([codeMessage(r.code, lang)]) }
+    return r
   }
 
+  const firstReceiptCmd = () => ({
+    id: SCENARIO.firstReceiptId, version: 1, type: 'receive', at: SCENARIO.times.firstReceipt,
+    accepted: parseCount(form.accepted), held: parseCount(form.held),
+  })
+
+  function onDispatch() {
+    submit({ id: 'dispatch-1', version: 0, type: 'dispatch', at: SCENARIO.times.dispatch })
+  }
+  function onSave() {
+    const probe = tryPost(state, firstReceiptCmd())
+    if (!probe.ok) { setErrors([codeMessage(probe.code, lang)]); return }
+    setErrors([]); setUploadState('queued'); announce(t('savedOnDevice'))
+  }
   function onSend() {
-    if (uploadState !== 'queued' && uploadState !== 'failed') return
-    if (!online) { announce('offline'); return }
-    setUploadState('sending')
-    announce('sending')
-    // Simulate a round-trip. Kept short; honours reduced motion by being trivial.
+    if (!online) { announce(t('offline')); return }
+    setUploadState('sending'); announce(t('sending'))
     setTimeout(() => {
-      if (failNext) {
-        setFailNext(false)
-        setUploadState('failed')
-        announce('failed')
-        return
-      }
-      setState((s) => acknowledge(s, opId, SCENARIO.acknowledgedAt))
-      setUploadState('confirmed')
-      announce('confirmed')
+      if (failNext) { setFailNext(false); setUploadState('failed'); announce(t('failed')); return }
+      const r = submit(firstReceiptCmd())
+      if (r.ok) { setFirstCount(r.state); setUploadState('confirmed'); announce(t('confirmed')) }
+      else setUploadState('failed')
     }, 150)
   }
-
   function onReplay() {
-    // Acknowledging the same operation again must not double-credit.
-    setState((s) => acknowledge(s, opId, SCENARIO.acknowledgedAt))
-    announce('confirmed')
+    const r = submit(firstReceiptCmd()) // idempotent by id — no second credit
+    if (r.ok) announce(t('confirmed'))
   }
-
-  function onDiscard() {
-    setState((s) => reject(s, opId, 'operator discarded'))
-    setUploadState('none')
+  function onDecision(kind) {
+    const v = state.version
+    let cmd
+    if (kind === 'receiveLater') cmd = { id: 'receive-later', version: v, type: 'receive', at: '17:00', accepted: state.outstanding, held: 0 }
+    else if (kind === 'shortage') cmd = { id: 'shortage-1', version: v, type: 'shortage', at: SCENARIO.times.decision, quantity: state.outstanding, reason: reasons.shortage }
+    else if (kind === 'release') cmd = { id: 'release-1', version: v, type: 'release', at: '17:30', quantity: state.held, reason: reasons.release }
+    else if (kind === 'dispose') cmd = { id: 'dispose-1', version: v, type: 'dispose', at: '17:30', quantity: state.held, reason: reasons.dispose }
+    submit(cmd)
   }
-
   function onReset() {
-    setState(dispatch(resetTransfer(), SCENARIO.fixture.dispatchedAt))
+    adapter.reset(); setState(adapter.snapshot()); setFirstCount(null)
     setForm({ accepted: String(SCENARIO.prefill.accepted), held: String(SCENARIO.prefill.held) })
-    setUploadState('none')
-    setErrors([])
-    setLive('')
+    setUploadState('none'); setErrors([]); setLive(''); setFailNext(false); setOnline(true)
   }
 
-  const [reportView, setReportView] = useState('operational')
-  const printRef = useRef(null)
+  const dispatched = state.version > 0
+  const received = state.receipts > 0
+  const hv = handover(firstCount, state)
 
-  const b = state.balances
+  // FEFO illustration (H07)
+  const fefo = pickFEFO(SCENARIO.fefoRequest, [
+    { id: 'LOT-24A', quantity: 50, held: holdTen ? 10 : 0, expiry: 1, receivedAt: 1 },
+    { id: 'LOT-24B', quantity: 30, held: 0, expiry: 2, receivedAt: 2 },
+  ], { asOf: 0, requireExpiry: false })
+
+  // Reorder illustration (H08)
+  const rp = reorderPlan(SCENARIO.reorder)
+
   const ledgerRows = [
-    { key: 'storeUsable', val: b.store, cls: '' },
-    { key: 'inTransit', val: b.inTransit, cls: b.inTransit ? 'transit' : '' },
-    { key: 'clinicUsable', val: b.clinic, cls: '' },
-    { key: 'held', val: b.held, cls: b.held ? 'hold' : '' },
-    { key: 'stillUnconfirmed', val: b.unconfirmed, cls: b.unconfirmed ? 'disc' : '' },
+    { label: t('store'), val: state.store },
+    { label: t('inTransit'), val: state.transit, cls: state.transit ? 'transit' : '' },
+    { label: t('clinic'), val: state.clinic },
+    { label: t('heldLabel'), val: state.held, cls: state.held ? 'hold' : '' },
+    { label: t('stillUnconfirmed'), val: state.outstanding, cls: state.outstanding ? 'disc' : '' },
+    { label: t('approvedShortage'), val: state.shortage, cls: state.shortage ? 'disc' : '' },
+    { label: t('disposed'), val: state.disposed, cls: state.disposed ? 'disc' : '' },
   ]
-  if (b.loss) ledgerRows.push({ key: 'held', val: b.loss, cls: 'disc', labelOverride: lang === 'ar' ? 'خسارة موثّقة' : 'Documented loss' })
 
   return (
     <div className="aidops-demo" dir={dir} lang={lang}>
@@ -114,12 +125,12 @@ export default function DemoPage() {
         <main className="main">
           <div className="topbar">
             <div>
-              <h1>{t('receiveShipment')} · <span className="mono"><Bidi>{state.reference}</Bidi></span></h1>
+              <h1>{t('receiveShipment')} · <span className="mono"><Bidi>{SCENARIO.reference}</Bidi></span></h1>
               <p className="q">{t('question')}</p>
               <span className="chip device mobile-badge">{t('simulationBadge')}</span>
             </div>
             <div className="controls no-print">
-              <button className="pill" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')} aria-label={t('language')}>{t('language')}</button>
+              <button className="pill" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}>{t('language')}</button>
               <button className="pill ghost" onClick={onReset}>{t('reset')}</button>
             </div>
           </div>
@@ -130,82 +141,111 @@ export default function DemoPage() {
               <div className="strip">
                 <div className="node">
                   <div className="label">{t('origin')}</div>
-                  <div className="name">{state.origin}</div>
-                  <div className="qty num">{b.store}</div>
+                  <div className="name">{SCENARIO.origin}</div>
+                  <div className="qty num">{state.store}</div>
                 </div>
                 <div className="arrow" aria-hidden="true">→</div>
                 <div className="node">
                   <div className="label">{t('inTransit')}</div>
-                  <div className="name"><span className="mono"><Bidi>{state.sku}</Bidi></span></div>
-                  <div className="qty num">{b.inTransit}</div>
+                  <div className="name mono"><Bidi>{SCENARIO.sku}</Bidi></div>
+                  <div className="qty num">{state.transit}</div>
                 </div>
                 <div className="arrow" aria-hidden="true">→</div>
                 <div className="node">
                   <div className="label">{t('destination')}</div>
-                  <div className="name">{state.destination}</div>
-                  <div className="qty num">{b.clinic}</div>
+                  <div className="name">{SCENARIO.destination}</div>
+                  <div className="qty num">{state.clinic}</div>
                 </div>
               </div>
+              {!dispatched && (
+                <div className="actions" style={{ marginTop: 14 }}>
+                  <button className="primary" onClick={onDispatch}>{t('dispatch')}</button>
+                </div>
+              )}
             </div>
 
             <div className="grid">
-              {/* Left column: receipt + queue */}
+              {/* Left: receive / decisions + connection */}
               <div className="stack">
-                <div className="card receipt-card no-print">
-                  <h2>{t('receiveShipment')}</h2>
-                  {uploadState === 'none' && (
-                    <>
-                      <p className="hint muted" style={{ marginTop: 0 }}>{t('prefillNote')}</p>
-                      {errors.length > 0 && (
-                        <div className="errors" role="alert">
-                          {errors.map((e, i) => <div key={i}>{e}</div>)}
-                        </div>
-                      )}
-                      <div className="row2">
-                        <div className="field">
-                          <label htmlFor="accepted">{t('acceptedForUse')}</label>
-                          <input id="accepted" className="num" inputMode="numeric" value={form.accepted}
-                            onChange={(e) => setForm({ ...form, accepted: e.target.value })} />
-                        </div>
-                        <div className="field">
-                          <label htmlFor="held">{t('damagedOnHold')}</label>
-                          <input id="held" className="num" inputMode="numeric" value={form.held}
-                            onChange={(e) => setForm({ ...form, held: e.target.value })} />
-                        </div>
-                      </div>
-                      <div className="actions">
-                        <button className="primary" onClick={onSave}>{t('saveOnDevice')}</button>
-                      </div>
-                    </>
-                  )}
+                {dispatched && (
+                  <div className="card receipt-card no-print">
+                    <h2>{t('receiveShipment')}</h2>
+                    {errors.length > 0 && <div className="errors" role="alert">{errors.map((e, i) => <div key={i}>{e}</div>)}</div>}
 
-                  {uploadState !== 'none' && (
-                    <div className="stack">
-                      <div className="qitem">
-                        <span>
+                    {!received && uploadState === 'none' && (
+                      <>
+                        <p className="hint muted" style={{ marginTop: 0 }}>{t('prefillNote')}</p>
+                        <div className="row2">
+                          <div className="field">
+                            <label htmlFor="accepted">{t('acceptedForUse')}</label>
+                            <input id="accepted" className="num" inputMode="numeric" value={form.accepted}
+                              onChange={(e) => setForm({ ...form, accepted: e.target.value })} />
+                          </div>
+                          <div className="field">
+                            <label htmlFor="held">{t('damagedOnHold')}</label>
+                            <input id="held" className="num" inputMode="numeric" value={form.held}
+                              onChange={(e) => setForm({ ...form, held: e.target.value })} />
+                          </div>
+                        </div>
+                        <div className="actions"><button className="primary" onClick={onSave}>{t('saveOnDevice')}</button></div>
+                      </>
+                    )}
+
+                    {!received && uploadState !== 'none' && (
+                      <div className="stack">
+                        <div className="qitem">
                           {uploadState === 'queued' && <span className="chip device">{t('savedOnDevice')}</span>}
                           {uploadState === 'sending' && <span className="chip transit">{t('sending')}</span>}
                           {uploadState === 'failed' && <span className="chip disc">{t('failed')}</span>}
-                          {uploadState === 'confirmed' && <span className="chip ack">{t('confirmed')}</span>}
-                        </span>
-                        <span className="muted num">
-                          {t('acceptedForUse')} {form.accepted} · {t('damagedOnHold')} {form.held}
-                        </span>
+                          <span className="muted num">{t('acceptedForUse')} {form.accepted} · {t('damagedOnHold')} {form.held}</span>
+                        </div>
+                        <div className="actions">
+                          {uploadState === 'queued' && <button className="primary" onClick={onSend} disabled={!online}>{t('sendToServer')}</button>}
+                          {uploadState === 'failed' && <button className="primary" onClick={onSend}>{t('retryUpload')}</button>}
+                        </div>
+                        {!online && <p className="hint muted">{t('savedOnDevice')} — {t('offline')}</p>}
                       </div>
-                      <div className="actions">
-                        {(uploadState === 'queued') && <button className="primary" onClick={onSend} disabled={!online}>{t('sendToServer')}</button>}
-                        {uploadState === 'failed' && <button className="primary" onClick={onSend}>{t('retryUpload')}</button>}
-                        {uploadState === 'confirmed' && <button className="ghost" onClick={onReplay}>{t('replayAck')}</button>}
-                        {(uploadState === 'queued' || uploadState === 'failed') && <button className="ghost" onClick={onDiscard}>{t('reviewDifference')}</button>}
-                      </div>
-                      {!online && uploadState === 'queued' && (
-                        <p className="hint muted">{t('savedOnDevice')} — {t('offline')}</p>
-                      )}
-                    </div>
-                  )}
-                </div>
+                    )}
 
-                {/* Connection simulator */}
+                    {received && (
+                      <div className="stack">
+                        <div className="qitem"><span className="chip ack">{t('confirmed')}</span>
+                          <span className="muted num">{t('acceptedForUse')} {state.accepted} · {t('damagedOnHold')} {state.damaged}</span></div>
+                        <div className="actions"><button className="ghost" onClick={onReplay}>{t('replayAck')}</button></div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Open decisions */}
+                {received && (
+                  <div className="card">
+                    <h2>{t('decisions')}</h2>
+                    {m.openCases === 0 && <p className="muted">{t('noOpenDecisions')}</p>}
+                    {state.outstanding > 0 && (
+                      <div className="decision">
+                        <div className="decision-head"><span className="chip disc">{t('outstandingCase')}</span><span className="num">{state.outstanding}</span></div>
+                        <div className="actions">
+                          <button onClick={() => onDecision('receiveLater')}>{t('receiveLater')}</button>
+                          <button onClick={() => onDecision('shortage')}>{t('approveShortage')}</button>
+                        </div>
+                      </div>
+                    )}
+                    {state.held > 0 && (
+                      <div className="decision">
+                        <div className="decision-head"><span className="chip hold">{t('heldCase')}</span><span className="num">{state.held}</span></div>
+                        <div className="actions">
+                          <button onClick={() => onDecision('release')}>{t('release')}</button>
+                          <button onClick={() => onDecision('dispose')}>{t('dispose')}</button>
+                        </div>
+                      </div>
+                    )}
+                    {(state.shortage > 0 || state.disposed > 0 || state.released > 0) && (
+                      <p className="hint muted">{t('reasonRecorded')}: {state.released > 0 && `${t('released')} ${state.released} `}{state.disposed > 0 && `· ${t('disposed')} ${state.disposed} `}{state.shortage > 0 && `· ${t('approvedShortage')} ${state.shortage}`}</p>
+                    )}
+                  </div>
+                )}
+
                 <div className="card connection-card no-print">
                   <h2>{t('connection')}</h2>
                   <div className="controls">
@@ -216,60 +256,95 @@ export default function DemoPage() {
                 </div>
               </div>
 
-              {/* Right column: ledger + timeline */}
+              {/* Right: ledger + KPIs */}
               <div className="stack">
-                <div className="card" ref={printRef}>
+                <div className="card">
                   <h2>{t('stockLedger')}</h2>
                   <table className="ledger">
                     <tbody>
                       {ledgerRows.map((r, i) => (
-                        <tr key={i}>
-                          <td>
-                            {r.labelOverride || t(r.key)}
-                            {r.cls && <> <span className={`chip ${r.cls}`} aria-hidden="true">●</span></>}
-                          </td>
-                          <td className="n num">{r.val}</td>
-                        </tr>
+                        <tr key={i}><td>{r.label}{r.cls && <> <span className={`chip ${r.cls}`} aria-hidden="true">●</span></>}</td><td className="n num">{r.val}</td></tr>
                       ))}
-                      <tr className="total">
-                        <td>{t('accountedTotal')}</td>
-                        <td className="n num">{accountedTotal(state)}</td>
-                      </tr>
+                      <tr className="total"><td>{t('accounted')}</td><td className="n num">{m.accounted}</td></tr>
                     </tbody>
                   </table>
-                  <div className="kv" style={{ marginTop: 10 }}>
-                    <span className="muted">{t('usableAcross')}</span>
-                    <span className="num">{usableAcrossFacilities(state)}</span>
-                  </div>
-                  {sh && (
-                    <>
-                      <div className="kv"><span className="muted">{t('usableShare')}</span>
-                        <span className="num"><Bidi>{sh.usable.numerator}/{sh.usable.denominator}</Bidi> · {sh.usable.percent}%</span></div>
-                      <div className="kv"><span className="muted">{t('physicalShare')}</span>
-                        <span className="num"><Bidi>{sh.physical.numerator}/{sh.physical.denominator}</Bidi> · {sh.physical.percent}%</span></div>
-                    </>
-                  )}
-                  {time && (
-                    <>
-                      <div className="kv"><span className="muted">{t('countTime')}</span><span className="mono"><Bidi>{formatTime(SCENARIO.occurredAt)}</Bidi></span></div>
-                      <div className="kv"><span className="muted">{t('serverTime')}</span><span className="mono"><Bidi>{formatTime(SCENARIO.acknowledgedAt)}</Bidi></span></div>
-                      <div className="kv"><span className="muted">{t('uploadDelay')}</span><span className="num">{time.ackDelayMinutes} {t('minutes')}</span></div>
-                      <div className="kv"><span className="muted">{time.label}</span><span className={`chip ${time.complete ? 'ack' : 'disc'}`}>{time.complete ? '✓' : '!'}</span></div>
-                    </>
-                  )}
                 </div>
 
                 <div className="card">
-                  <h2>{t('timeline')}</h2>
-                  <ul className="events">
-                    {state.timeline.map((e, i) => (
-                      <li key={i}>
-                        <span className="when mono"><Bidi>{formatTime(e.at)}</Bidi></span>
-                        <span>{describeEvent(e, lang)}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <h2>{t('kpis')}</h2>
+                  {!received ? <p className="muted">{t('nothingYet')}</p> : (
+                    <>
+                      <Kpi label={t('acceptedShare')} v={k.acceptedShare} />
+                      <Kpi label={t('physicalShare')} v={k.physicalShare} />
+                      <Kpi label={t('damageShare')} v={k.damageShare} />
+                      <Kpi label={t('unconfirmedShare')} v={k.unconfirmedShare} />
+                      <div className="kv"><span className="muted">{t('usableClinic')}</span><span className="num">{k.usableAtClinic}</span></div>
+                      <div className="kv"><span className="muted">{t('usableAcross')}</span><span className="num">{k.usableAcrossSites}</span></div>
+                      <div className="kv"><span className="muted">{t('openCases')}</span><span className="num">{k.openCases}</span></div>
+                      <div className="kv"><span className="muted">{t('countTime')} / {t('dueTime')}</span><span className="mono"><Bidi>{formatTime(SCENARIO.occurredAt)} / {formatTime(SCENARIO.dueAt)}</Bidi></span></div>
+                      <div className="kv"><span className="muted">{time.earlyMinutes} {t('minutes')} {t('early')} · {t('syncDelay')}</span><span className="num">{time.syncDelayMinutes} {t('minutes')}</span></div>
+                      <div className="kv"><span className="muted">{t('otif')}</span><span className={`chip ${otif ? 'ack' : 'disc'}`}>{otif ? t('yes') : t('no')}</span></div>
+                    </>
+                  )}
                 </div>
+              </div>
+            </div>
+
+            {/* Shift handover */}
+            <div className="card">
+              <h2>{t('handover')}</h2>
+              {!firstCount ? <p className="muted">{t('nothingYet')}</p> : (
+                <div className="grid3">
+                  <div className="panel">
+                    <div className="panel-h">{t('atFirstCount')}</div>
+                    <div className="kv"><span className="muted">{t('acceptedForUse')}</span><span className="num">{hv.atFirstCount.accepted}</span></div>
+                    <div className="kv"><span className="muted">{t('heldLabel')}</span><span className="num">{hv.atFirstCount.held}</span></div>
+                    <div className="kv"><span className="muted">{t('stillUnconfirmed')}</span><span className="num">{hv.atFirstCount.outstanding}</span></div>
+                  </div>
+                  <div className="panel">
+                    <div className="panel-h">{t('currentCustody')}</div>
+                    <div className="kv"><span className="muted">{t('clinic')}</span><span className="num">{hv.currentCustody.clinicUsable}</span></div>
+                    <div className="kv"><span className="muted">{t('heldLabel')}</span><span className="num">{hv.currentCustody.held}</span></div>
+                    <div className="kv"><span className="muted">{t('stillUnconfirmed')}</span><span className="num">{hv.currentCustody.outstanding}</span></div>
+                    <div className="kv"><span className="muted">{t('approvedShortage')} / {t('disposed')}</span><span className="num">{hv.currentCustody.shortage} / {hv.currentCustody.disposed}</span></div>
+                  </div>
+                  <div className="panel">
+                    <div className="panel-h">{t('whatChanged')}</div>
+                    <div className="kv"><span className="muted">{t('clinic')}</span><span className="num"><Bidi>{hv.whatChanged.clinicUsable[0]} → {hv.whatChanged.clinicUsable[1]}</Bidi></span></div>
+                    <div className="kv"><span className="muted">{t('heldLabel')}</span><span className="num"><Bidi>{hv.whatChanged.held[0]} → {hv.whatChanged.held[1]}</Bidi></span></div>
+                    <div className="kv"><span className="muted">{t('stillUnconfirmed')}</span><span className="num"><Bidi>{hv.whatChanged.outstanding[0]} → {hv.whatChanged.outstanding[1]}</Bidi></span></div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* FEFO + reorder */}
+            <div className="grid">
+              <div className="card">
+                <h2>{t('fefo')}</h2>
+                <p className="muted" style={{ marginTop: 0 }}>{t('fefoAsk')}</p>
+                <div className="controls no-print"><button className="pill" aria-pressed={holdTen} onClick={() => setHoldTen(!holdTen)}>{t('holdTen')}</button></div>
+                <table className="ledger" style={{ marginTop: 12 }}>
+                  <tbody>
+                    {SCENARIO.fefoLots.map((lot) => {
+                      const pick = fefo.picks.find((p) => p.lotId === lot.id)
+                      return (
+                        <tr key={lot.id}>
+                          <td><span className="mono"><Bidi>{lot.id}</Bidi></span> <span className="muted">· {lot.expiryLabel}</span></td>
+                          <td className="n num">{pick ? pick.quantity : 0}</td>
+                        </tr>
+                      )
+                    })}
+                    {fefo.shortage > 0 && <tr><td className="disc">{t('shortageLabel')}</td><td className="n num">{fefo.shortage}</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="card">
+                <h2>{t('reorderTitle')}</h2>
+                <div className="kv"><span className="muted">{t('reorderPoint')}</span><span className="num">{rp.reorderPoint}</span></div>
+                <div className="kv"><span className="muted">{t('daysCover')}</span><span className="num">{rp.daysOfCover}</span></div>
+                <p className="hint muted">{t('reorderFormula')}</p>
               </div>
             </div>
 
@@ -285,50 +360,58 @@ export default function DemoPage() {
                   <button className="pill ghost" onClick={() => window.print()}>{t('printReport')}</button>
                 </div>
               </div>
-
               <div style={{ marginTop: 14 }}>
                 {reportView === 'operational' ? (
                   <>
                     <div className="kv"><span className="muted">{t('acceptedForUse')}</span><span className="num">{opReport.accepted ?? '—'}</span></div>
-                    <div className="kv"><span className="muted">{t('damagedOnHold')}</span><span className="num">{opReport.held ?? '—'}</span></div>
-                    <div className="kv"><span className="muted">{t('stillUnconfirmed')}</span><span className="num">{opReport.unconfirmed}</span></div>
-                    <div className="kv"><span className="muted">{t('clinicUsable')}</span><span className="num">{opReport.usableAtDestination}</span></div>
+                    <div className="kv"><span className="muted">{t('heldLabel')} / {t('released')} / {t('disposed')}</span><span className="num">{opReport.held} / {opReport.released} / {opReport.disposed}</span></div>
+                    <div className="kv"><span className="muted">{t('stillUnconfirmed')} / {t('approvedShortage')}</span><span className="num">{opReport.outstanding} / {opReport.shortage}</span></div>
+                    <div className="kv"><span className="muted">{t('usableClinic')}</span><span className="num">{opReport.clinicUsable}</span></div>
                   </>
                 ) : (
                   <>
-                    <div className="kv"><span className="muted">{t('deliveredUsable')}</span>
-                      <span className="num">{extReport.deliveredUsable ?? t('notAcknowledged')}</span></div>
-                    <div className="kv"><span className="muted">{t('serverTime')}</span>
-                      <span className="mono"><Bidi>{formatTime(extReport.confirmedAt)}</Bidi></span></div>
-                    <p className="hint muted" style={{ marginTop: 8 }}>
-                      {lang === 'ar'
-                        ? 'لا يتضمّن التقرير الخارجي الكميات المحتجزة أو غير المؤكّدة أو التفاصيل الداخلية.'
-                        : 'The external view excludes held, unconfirmed and internal details.'}
-                    </p>
+                    <div className="kv"><span className="muted">{t('deliveredUsable')}</span><span className="num">{extReport.deliveredUsable ?? t('notAcknowledged')}</span></div>
+                    <p className="hint muted" style={{ marginTop: 8 }}>{t('externalExcludes')}</p>
                   </>
                 )}
               </div>
             </div>
+
+            {/* Timeline */}
+            <div className="card">
+              <h2>{t('timeline')}</h2>
+              <ul className="events">
+                {state.events.map((e, i) => (
+                  <li key={i}><span className="when mono"><Bidi>{e.at}</Bidi></span><span>{describeEvent(e, lang)}</span></li>
+                ))}
+                {state.events.length === 0 && <li className="muted">{t('nothingYet')}</li>}
+              </ul>
+            </div>
           </div>
 
-          <p aria-live="polite" className="muted" style={{ position: 'absolute', left: '-9999px' }}>{live}</p>
+          <p aria-live="polite" style={{ position: 'absolute', left: '-9999px' }}>{live}</p>
         </main>
       </div>
     </div>
   )
 }
 
+function Kpi({ label, v }) {
+  if (!v) return null
+  return (
+    <div className="kv"><span className="muted">{label}</span>
+      <span className="num"><bdi dir="ltr">{v.num}/{v.den}</bdi> · {v.percent}%</span></div>
+  )
+}
+
 function describeEvent(e, lang) {
   const ar = lang === 'ar'
   switch (e.type) {
-    case 'created': return ar ? 'أُنشئت الشحنة' : 'Transfer created'
-    case 'dispatched': return ar ? `أُرسلت ${e.quantity} عدّة` : `Dispatched ${e.quantity} kits`
-    case 'receipt-queued': return ar ? 'حُفظ الاستلام على الجهاز' : 'Receipt saved on device'
-    case 'receipt-acknowledged': return ar
-      ? `تأكيد: ${e.accepted} صالح، ${e.held} تالف، ${e.unconfirmed} غير مؤكّد`
-      : `Acknowledged: ${e.accepted} usable, ${e.held} held, ${e.unconfirmed} unconfirmed`
-    case 'receipt-rejected': return ar ? 'أُلغي الاستلام' : 'Receipt discarded'
-    case 'resolved': return ar ? `سُوّي الفرق (${e.quantity})` : `Difference resolved (${e.quantity})`
+    case 'dispatch': return ar ? 'أُرسلت 120 عدّة' : 'Dispatched 120 kits'
+    case 'receive': return ar ? `استلام: ${e.accepted} صالح، ${e.held} تالف` : `Receipt: ${e.accepted} usable, ${e.held} damaged`
+    case 'shortage': return ar ? `اعتماد نقص ${e.quantity}` : `Shortage approved: ${e.quantity}`
+    case 'release': return ar ? `إفراج ${e.quantity}` : `Released ${e.quantity}`
+    case 'dispose': return ar ? `إتلاف ${e.quantity}` : `Disposed ${e.quantity}`
     default: return e.type
   }
 }
