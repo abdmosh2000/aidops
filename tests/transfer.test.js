@@ -1,203 +1,98 @@
-// Pure-domain tests. Run with: npm test  (node --test, no browser, no network)
-import { test } from 'node:test'
+// Ported from the handoff reference suite (reference/transfer.test.mjs), run
+// against the repository's domain model. Same invariants, same arithmetic.
+// Run with: npm test
+import test from 'node:test'
 import assert from 'node:assert/strict'
+import { opening, dispatchExample, firstReceipt, post, metrics } from '../src/domain/transfer.js'
 
-import {
-  openingScenario,
-  dispatch,
-  queueReceipt,
-  acknowledge,
-  reject,
-  resolve,
-  reset,
-  validateReceipt,
-  balances,
-  receipts,
-  accountedTotal,
-} from '../src/domain/transfer.js'
+const sent = dispatchExample()
+const receipt = firstReceipt()
+const received = post(sent, receipt)
+const nextReceipt = (b, a, h = 0) => ({ type: 'receive', id: 'receive-' + b.version, version: b.version, at: '17:00', accepted: a, held: h })
+const resolve = (b, type, quantity) => ({ id: 'decision-' + b.version, version: b.version, type, quantity, at: '17:20', reason: 'Reviewed in simulated exercise' })
+const signature = (b) => [b.store, b.transit, b.clinic, b.held, b.outstanding, b.shortage, b.disposed, metrics(b).accounted]
 
-import {
-  shares,
-  timeliness,
-  usableAcrossFacilities,
-  externalReport,
-  operationalReport,
-} from '../src/domain/metrics.js'
-
-const AT = {
-  dispatched: '2026-12-19T09:20:00Z',
-  occurred: '2026-12-19T14:10:00Z',
-  acknowledged: '2026-12-19T16:40:00Z',
-}
-
-test('opening balances match the fixture and sum to 340', () => {
-  const s = openingScenario()
-  assert.deepEqual(balances(s), {
-    store: 300, clinic: 40, inTransit: 0, held: 0, unconfirmed: 0, loss: 0,
-  })
-  assert.equal(accountedTotal(s), 340)
+test('dispatch is single-use and conserves the opening total', () => {
+  assert.deepEqual(signature(opening()), [300, 0, 40, 0, 0, 0, 0, 340])
+  assert.deepEqual(signature(sent), [180, 120, 40, 0, 0, 0, 0, 340])
+  assert.throws(() => post(sent, { ...sent.events[0], id: 'new', version: 1 }), /ALREADY_DISPATCHED/)
+  assert.throws(() => post(opening(), { ...receipt, version: 0 }), /NO_OPEN_LINE/)
 })
 
-test('dispatch moves the planned quantity into transit, once', () => {
-  const s = dispatch(openingScenario(), AT.dispatched)
-  assert.equal(s.balances.store, 180)
-  assert.equal(s.balances.inTransit, 120)
-  assert.equal(accountedTotal(s), 340)
-  // a second dispatch is rejected rather than doubling
-  assert.throws(() => dispatch(s))
+test('first receipt and percentages use the correct denominators', () => {
+  assert.deepEqual(signature(received), [180, 0, 152, 5, 3, 0, 0, 340])
+  const m = metrics(received)
+  assert.deepEqual([m.usable, m.clinicPhysical, m.physical, m.openCases], [332, 157, 117, 2])
+  assert.deepEqual([m.physicalShare, m.acceptedShare, m.damageShare].map((x) => (x * 100).toFixed(1)), ['97.5', '93.3', '4.3'])
+  assert.equal(metrics(sent).physicalShare, null)
 })
 
-test('queueing a receipt does not move any balance', () => {
-  const d = dispatch(openingScenario(), AT.dispatched)
-  const q = queueReceipt(d, { accepted: 112, held: 5, id: 'r1', occurredAt: AT.occurred })
-  assert.deepEqual(balances(q), balances(d))
+test('duplicate and delayed responses never replace newer state', () => {
+  assert.equal(post(received, receipt), received)
+  const later = post(received, nextReceipt(received, 3))
+  assert.equal(post(later, receipt), later)
+  assert.equal(later.receipts, 2)
+  assert.throws(() => post(later, { ...receipt, accepted: 111 }), /OPERATION_MISMATCH/)
+  assert.throws(() => post(later, { ...receipt, id: 'fresh' }), /VERSION_CONFLICT/)
 })
 
-test('canonical SHP-0120: 112 accepted, 5 damaged -> clinic 152, held 5, unconfirmed 3', () => {
-  let s = dispatch(openingScenario(), AT.dispatched)
-  s = queueReceipt(s, { accepted: 112, held: 5, id: 'r1', occurredAt: AT.occurred })
-  s = acknowledge(s, 'r1', AT.acknowledged)
-  assert.deepEqual(balances(s), {
-    store: 180, clinic: 152, inTransit: 0, held: 5, unconfirmed: 3, loss: 0,
-  })
-  assert.equal(usableAcrossFacilities(s), 332)
-  assert.equal(accountedTotal(s), 340)
-  assert.equal(receipts(s).length, 1)
+test('later receipts and release are separate stock decisions', () => {
+  const later = post(received, nextReceipt(received, 3))
+  assert.deepEqual(signature(later), [180, 0, 155, 5, 0, 0, 0, 340])
+  const released = post(later, resolve(later, 'release', 5))
+  assert.deepEqual(signature(released), [180, 0, 160, 0, 0, 0, 0, 340])
+  assert.equal(metrics(released).openCases, 0)
+  assert.equal(released.damaged, 5)
+  assert.equal(released.accepted, 115)
+  assert.equal(metrics(released).physical, 120)
+  assert.throws(() => post(released, nextReceipt(released, 1)), /NO_OPEN_LINE/)
 })
 
-test('acknowledgement is idempotent — replay credits nothing twice', () => {
-  let s = dispatch(openingScenario(), AT.dispatched)
-  s = queueReceipt(s, { accepted: 112, held: 5, id: 'r1', occurredAt: AT.occurred })
-  const first = acknowledge(s, 'r1', AT.acknowledged)
-  const replay = acknowledge(first, 'r1', AT.acknowledged)
-  assert.deepEqual(balances(replay), balances(first))
-  assert.equal(receipts(replay).length, 1)
+test('documented shortage and disposal have no usable credit', () => {
+  const loss = post(received, resolve(received, 'shortage', 3))
+  const disposed = post(loss, resolve(loss, 'dispose', 5))
+  assert.deepEqual(signature(disposed), [180, 0, 152, 0, 0, 3, 5, 340])
+  assert.equal(metrics(disposed).usable, 332)
+  assert.equal(metrics(disposed).physical, 117)
+  assert.throws(() => post(disposed, nextReceipt(disposed, 1)), /NO_OPEN_LINE/)
 })
 
-test('full regression loop: 340 conserved for every accepted/held up to 120, incl. replay', () => {
-  for (let accepted = 0; accepted <= 120; accepted++) {
-    for (let held = 0; held <= 120 - accepted; held++) {
-      if (accepted + held === 0) continue
-      const dispatched = dispatch(openingScenario(), AT.dispatched)
-      const queued = queueReceipt(dispatched, { accepted, held, id: 'same-receipt', occurredAt: AT.occurred })
-      assert.deepEqual(balances(queued), balances(dispatched))
-      const first = acknowledge(queued, 'same-receipt', AT.acknowledged)
-      const replay = acknowledge(first, 'same-receipt', AT.acknowledged)
-      assert.deepEqual(balances(replay), balances(first))
-      assert.equal(receipts(replay).length, 1)
-      const b = balances(replay)
-      assert.equal(b.store, 180)
-      assert.equal(b.clinic, 40 + accepted)
-      assert.equal(b.inTransit, 0)
-      assert.equal(b.held, held)
-      assert.equal(b.unconfirmed, 120 - accepted - held)
-      assert.equal(b.store + b.clinic + b.inTransit + b.held + b.unconfirmed, 340)
-    }
+test('partial later receipt can also contain damaged kits', () => {
+  const later = post(received, nextReceipt(received, 1, 1))
+  assert.deepEqual(signature(later), [180, 0, 153, 6, 1, 0, 0, 340])
+  const part = post(later, resolve(later, 'release', 2))
+  assert.deepEqual(signature(part), [180, 0, 155, 4, 1, 0, 0, 340])
+  assert.equal(metrics(part).openCases, 2)
+  assert.throws(() => post(part, nextReceipt(part, 2)), /OVER_RECEIPT/)
+})
+
+test('every invalid submission leaves the original state intact', () => {
+  for (const n of ['1', null, NaN, -1, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => post(sent, firstReceipt(n, 1)), /INVALID_QUANTITY/)
   }
+  assert.throws(() => post(sent, firstReceipt(0, 0)), /INVALID_QUANTITY/)
+  assert.throws(() => post(sent, firstReceipt(120, 5)), /OVER_RECEIPT/)
+  assert.throws(() => post(received, resolve(received, 'release', 6)), /EXCEEDS_HOLD/)
+  assert.throws(() => post(received, resolve(received, 'shortage', 4)), /EXCEEDS_OUTSTANDING/)
+  assert.throws(() => post(received, { ...resolve(received, 'dispose', 3), reason: ' ' }), /REASON_REQUIRED/)
+  assert.throws(() => post(sent, { ...receipt, extra: 1 }), /INVALID_FIELDS/)
+  assert.throws(() => post(sent, { ...receipt, at: '25:10' }), /INVALID_TIME/)
+  assert.deepEqual(signature(received), [180, 0, 152, 5, 3, 0, 0, 340])
 })
 
-test('all 120 accepted -> clinic 160, no hold, no discrepancy', () => {
-  let s = dispatch(openingScenario(), AT.dispatched)
-  s = queueReceipt(s, { accepted: 120, held: 0, id: 'r1', occurredAt: AT.occurred })
-  s = acknowledge(s, 'r1', AT.acknowledged)
-  assert.equal(s.balances.clinic, 160)
-  assert.equal(s.balances.held, 0)
-  assert.equal(s.balances.unconfirmed, 0)
-  assert.equal(s.balances.store, 180)
-})
-
-test('115 accepted, 5 damaged -> clinic 155, held 5, unconfirmed 0 (quality case stays open)', () => {
-  let s = dispatch(openingScenario(), AT.dispatched)
-  s = queueReceipt(s, { accepted: 115, held: 5, id: 'r1', occurredAt: AT.occurred })
-  s = acknowledge(s, 'r1', AT.acknowledged)
-  assert.equal(s.balances.clinic, 155)
-  assert.equal(s.balances.held, 5)
-  assert.equal(s.balances.unconfirmed, 0)
-})
-
-test('validation rejects blank, negative, fractional, overage, zero and same-site', () => {
-  const d = dispatch(openingScenario(), AT.dispatched)
-  assert.ok(validateReceipt(d, { accepted: undefined, held: 0 }).length)
-  assert.ok(validateReceipt(d, { accepted: -1, held: 0 }).length)
-  assert.ok(validateReceipt(d, { accepted: 1.5, held: 0 }).length)
-  assert.ok(validateReceipt(d, { accepted: 120, held: 5 }).length) // 125 > 120 outstanding
-  assert.ok(validateReceipt(d, { accepted: 0, held: 0 }).length) // zero needs an exception
-  assert.equal(validateReceipt(d, { accepted: 0, held: 0, exception: true }).length, 0)
-  assert.equal(validateReceipt(d, { accepted: 112, held: 5 }).length, 0)
-  // same-site transfer is refused at creation
-  assert.throws(() => openingScenario({ origin: 'A', destination: 'A' }))
-})
-
-test('cannot receive before dispatch', () => {
-  const s = openingScenario()
-  assert.ok(validateReceipt(s, { accepted: 1, held: 0 }).length)
-  assert.throws(() => queueReceipt(s, { accepted: 1, held: 0, id: 'r1' }))
-})
-
-test('reject discards a queued receipt without moving balances', () => {
-  const d = dispatch(openingScenario(), AT.dispatched)
-  const q = queueReceipt(d, { accepted: 112, held: 5, id: 'r1', occurredAt: AT.occurred })
-  const r = reject(q, 'r1', 'server rejected')
-  assert.deepEqual(balances(r), balances(d))
-  assert.equal(r.queue.length, 0)
-})
-
-test('resolve: a later receipt of 3 raises clinic usable to 155, outstanding to 0', () => {
-  let s = dispatch(openingScenario(), AT.dispatched)
-  s = acknowledge(queueReceipt(s, { accepted: 112, held: 5, id: 'r1', occurredAt: AT.occurred }), 'r1', AT.acknowledged)
-  s = resolve(s, { type: 'receipt', quantity: 3, reason: 'second truck' })
-  assert.equal(s.balances.clinic, 155)
-  assert.equal(s.balances.unconfirmed, 0)
-  assert.equal(accountedTotal(s), 340)
-})
-
-test('resolve: a documented loss of 3 writes off without raising usable', () => {
-  let s = dispatch(openingScenario(), AT.dispatched)
-  s = acknowledge(queueReceipt(s, { accepted: 112, held: 5, id: 'r1', occurredAt: AT.occurred }), 'r1', AT.acknowledged)
-  s = resolve(s, { type: 'loss', quantity: 3, reason: 'confirmed lost' })
-  assert.equal(s.balances.clinic, 152)
-  assert.equal(s.balances.unconfirmed, 0)
-  assert.equal(s.balances.loss, 3)
-  assert.equal(accountedTotal(s), 340)
-})
-
-test('shares show numerator/denominator: usable 112/120 = 93.3%, physical 117/120 = 97.5%', () => {
-  let s = dispatch(openingScenario(), AT.dispatched)
-  s = acknowledge(queueReceipt(s, { accepted: 112, held: 5, id: 'r1', occurredAt: AT.occurred }), 'r1', AT.acknowledged)
-  const sh = shares(s)
-  assert.deepEqual(sh.usable, { numerator: 112, denominator: 120, percent: 93.3 })
-  assert.deepEqual(sh.physical, { numerator: 117, denominator: 120, percent: 97.5 })
-})
-
-test('timeliness separates count time from upload time', () => {
-  let s = dispatch(openingScenario(), AT.dispatched)
-  s = acknowledge(queueReceipt(s, { accepted: 112, held: 5, id: 'r1', occurredAt: AT.occurred }), 'r1', AT.acknowledged)
-  const t = timeliness(s)
-  assert.equal(t.firstReceiptOnTime, true) // 14:10 before 14:30 due
-  assert.equal(t.complete, false)
-  assert.equal(t.ackDelayMinutes, 150) // 14:10 -> 16:40
-  assert.equal(t.label, 'First receipt on time · incomplete')
-})
-
-test('external report excludes unconfirmed and held; shows only approved usable', () => {
-  let s = dispatch(openingScenario(), AT.dispatched)
-  s = acknowledge(queueReceipt(s, { accepted: 112, held: 5, id: 'r1', occurredAt: AT.occurred }), 'r1', AT.acknowledged)
-  const ext = externalReport(s)
-  assert.equal(ext.deliveredUsable, 112)
-  assert.equal('held' in ext, false)
-  assert.equal('unconfirmed' in ext, false)
-  // before any acknowledgement, the external report says so rather than guessing
-  const none = externalReport(dispatch(openingScenario(), AT.dispatched))
-  assert.equal(none.deliveredUsable, null)
-})
-
-test('reset returns to the opening state', () => {
-  const dirty = acknowledge(
-    queueReceipt(dispatch(openingScenario(), AT.dispatched), { accepted: 112, held: 5, id: 'r1' }),
-    'r1',
-  )
-  assert.notEqual(dirty.status, 'pending')
-  const fresh = reset()
-  assert.deepEqual(balances(fresh), balances(openingScenario()))
-  assert.equal(operationalReport(fresh).status, 'pending')
+test('all 7,380 valid first counts survive duplicate submission and full resolution', () => {
+  let checked = 0
+  for (let a = 0; a <= 120; a++) for (let h = 0; h <= 120 - a; h++) {
+    if (!a && !h) continue
+    const cmd = firstReceipt(a, h)
+    let b = post(sent, cmd)
+    assert.equal(post(b, cmd), b)
+    assert.deepEqual(signature(b), [180, 0, 40 + a, h, 120 - a - h, 0, 0, 340])
+    if (b.outstanding) b = post(b, nextReceipt(b, b.outstanding))
+    if (b.held) b = post(b, resolve(b, 'release', b.held))
+    assert.deepEqual(signature(b), [180, 0, 160, 0, 0, 0, 0, 340])
+    assert.equal(post(b, cmd), b)
+    checked++
+  }
+  assert.equal(checked, 7380)
 })
