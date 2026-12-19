@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import Logo from '../components/Logo'
 import {
   ArrowRight, Boxes, CheckCircle2, Clock, FileCheck2, GitBranch, Languages, Layers, LockKeyhole,
   RefreshCcw, ShieldCheck, Timer, Truck, UserCheck, WifiOff,
@@ -11,11 +12,8 @@ function Nav() {
   return (
     <header className="bg-pine text-[#CFE6DD]">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-8">
-        <Link to="/" className="flex items-center gap-2.5 text-lg font-bold text-white">
-          <span className="grid h-8 w-8 place-items-center rounded-lg bg-action" aria-hidden="true">
-            <Layers size={16} className="text-white" />
-          </span>
-          AidOps
+        <Link to="/" className="flex items-center" aria-label="AidOps home">
+          <Logo tone="light" className="h-7 w-auto sm:h-8" />
         </Link>
         <nav className="flex items-center gap-1 text-sm sm:gap-2" aria-label="Main">
           <a href="#how" className="hidden rounded-lg px-3 py-2 hover:text-white md:inline">How it works</a>

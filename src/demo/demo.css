@@ -55,6 +55,7 @@
   flex-shrink: 0;
 }
 .aidops-demo .rail .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; color: #fff; }
+.aidops-demo .rail .brand-logo { block-size: 28px; inline-size: auto; }
 .aidops-demo .rail .brand .dot { inline-size: 26px; block-size: 26px; border-radius: 8px; background: var(--action); display: grid; place-items: center; color: #fff; font-size: 14px; }
 .aidops-demo .rail .badge {
   font-size: 11px; letter-spacing: .04em; text-transform: uppercase;

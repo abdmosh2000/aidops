@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { Button, Field, Notice, inputCls } from '../components/ui'
+import Logo from '../components/Logo'
 
 export default function Login() {
   const { status, signIn, signUp } = useAuth()
@@ -32,10 +33,9 @@ export default function Login() {
   return (
     <div className="grid min-h-screen place-items-center bg-canvas px-4">
       <div className="w-full max-w-md">
-        <div className="mb-8 flex items-center justify-center gap-3">
-          <div className="grid h-10 w-10 place-items-center rounded-xl bg-pine text-white">▤</div>
-          <span className="text-2xl font-bold text-ink">AidOps</span>
-        </div>
+        <Link to="/" className="mb-8 flex justify-center" aria-label="AidOps home">
+          <Logo tone="dark" className="h-10 w-auto" />
+        </Link>
 
         <form onSubmit={submit} className="space-y-4 rounded-2xl border border-line bg-white p-6 sm:p-8">
           <div>

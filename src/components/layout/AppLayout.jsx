@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { LogOut } from 'lucide-react'
 import Sidebar from './Sidebar'
 import { navItems } from './nav'
+import Logo from '../Logo'
 import { useAuth } from '../../context/AuthContext'
 import { useOrgData } from '../../context/OrgDataContext'
 
@@ -16,7 +17,10 @@ export default function AppLayout() {
 
       <header className="sticky top-0 z-10 bg-pine text-white md:hidden">
         <div className="flex items-center justify-between px-4 py-3">
-          <span className="font-bold">AidOps · <span className="font-normal text-[#CFE6DD]">{org.name}</span></span>
+          <span className="flex min-w-0 items-center gap-2">
+            <Logo tone="light" className="h-5 w-auto shrink-0" />
+            <span className="truncate text-sm text-[#CFE6DD]">· {org.name}</span>
+          </span>
           <button type="button" onClick={signOut} aria-label="Sign out" className="grid min-h-[44px] min-w-[44px] place-items-center">
             <LogOut size={18} />
           </button>
