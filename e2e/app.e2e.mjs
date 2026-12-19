@@ -92,6 +92,27 @@ async function main() {
   }
 
   try {
+    // ---- Public landing page: no login, no database ----
+    const visitor = await newPage()
+    const apiCalls = []
+    visitor.on('request', (r) => { if (r.url().startsWith('http://supabase.test')) apiCalls.push(r.url()) })
+    await visitor.goto(`${APP}/`)
+    await text(visitor, 'How many can the clinic actually use?')
+    await text(visitor, 'Every kit accounted for: 112 + 5 + 3 = 120')
+    await visitor.screenshot({ path: join(SHOTS, '0-landing.png'), fullPage: true })
+    assert.deepEqual(apiCalls, [], 'landing page must not call the API')
+    say('Landing page explains AidOps without a login and makes no database calls')
+    await visitor.getByRole('link', { name: /Try the 2-minute demo/ }).click()
+    await visitor.waitForURL(`${APP}/demo`)
+    await text(visitor, 'Receive shipment')
+    say('"Try the demo" opens the public demo')
+    const phoneVisitor = await newPage({ width: 390, height: 844 })
+    await phoneVisitor.goto(`${APP}/`)
+    await text(phoneVisitor, 'How many can the clinic actually use?')
+    assert.equal(await phoneVisitor.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, 'landing scrolls sideways on a phone')
+    await phoneVisitor.screenshot({ path: join(SHOTS, '0-landing-phone.png'), fullPage: true })
+    say('Landing page fits a 390px phone with no sideways scroll')
+
     // ---- Admin: onboarding and setup ----
     const a = await newPage()
     await signIn(a, 'admin@test.local')
