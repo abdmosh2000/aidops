@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Lint is non-blocking for now: the pre-existing app screens carry lint
+      # errors that are tracked separately. Tests and build are hard gates.
+      - run: npm run lint
+        continue-on-error: true
+      - run: npm test
+      - run: npm run build
